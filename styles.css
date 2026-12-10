@@ -111,6 +111,10 @@ button {
   cursor: pointer;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 :focus-visible {
   outline: 2px solid var(--navy-500);
   outline-offset: 2px;
