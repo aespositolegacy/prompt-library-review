@@ -264,6 +264,38 @@ button {
   font-size: 12.5px;
 }
 
+.btn-add-header {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 14.5px;
+  box-shadow: 0 3px 10px rgba(41, 53, 72, 0.16);
+}
+
+.btn-add-header:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 14px rgba(41, 53, 72, 0.22);
+}
+
+.btn-hero-add {
+  min-height: 54px;
+  padding: 0 26px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.005em;
+  gap: 9px;
+  box-shadow: 0 8px 20px rgba(41, 53, 72, 0.2), 0 2px 6px rgba(41, 53, 72, 0.12);
+}
+
+.btn-hero-add:hover {
+  background: var(--navy-800);
+  transform: translateY(-1px);
+  box-shadow: 0 12px 24px rgba(41, 53, 72, 0.26), 0 3px 8px rgba(41, 53, 72, 0.14);
+}
+
+.hero-cta {
+  flex-shrink: 0;
+}
+
 .btn-icon {
   width: 36px;
   min-height: 36px;
@@ -1393,6 +1425,11 @@ button {
 
   .hero {
     padding: 24px 0 18px;
+  }
+
+  .hero-cta,
+  .btn-hero-add {
+    width: 100%;
   }
 
   .prompt-card {

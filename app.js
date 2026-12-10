@@ -1597,10 +1597,14 @@
   }
 
   function bindEvents() {
-    // Header buttons
+    // Header & Hero buttons
     document
       .getElementById("open-add-btn")
       .addEventListener("click", () => openModal("add-modal"));
+    const heroAddBtn = document.getElementById("hero-add-btn");
+    if (heroAddBtn) {
+      heroAddBtn.addEventListener("click", () => openModal("add-modal"));
+    }
     document
       .getElementById("open-export-btn")
       .addEventListener("click", () => openModal("export-modal"));
