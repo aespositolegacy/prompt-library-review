@@ -9,6 +9,7 @@
   const STORAGE_KEYS = {
     reviewerId: "ll_pr_reviewer_id",
     reviewerName: "ll_pr_reviewer_name",
+    knownReviewers: "ll_pr_known_reviewers_v1",
     myVotes: "ll_pr_my_votes_v1",
     localPrompts: "ll_pr_local_prompts_v1",
     syncUrl: "ll_pr_sync_url_v1",
@@ -26,15 +27,19 @@
     [...(REASON_TAGS.up || []), ...(REASON_TAGS.down || [])].map((t) => [t.id, t.label])
   );
 
+  const initialName = loadString(STORAGE_KEYS.reviewerName, "").trim();
+
   const state = {
-    reviewerId: loadOrCreateReviewerId(),
-    reviewerName: loadString(STORAGE_KEYS.reviewerName, ""),
+    reviewerId: loadInitialReviewerId(initialName),
+    reviewerName: initialName,
+    localKnownReviewers: loadJson(STORAGE_KEYS.knownReviewers, []),
     basePrompts: loadBasePrompts(),
     localPrompts: loadJson(STORAGE_KEYS.localPrompts, []),
     myVotes: loadJson(STORAGE_KEYS.myVotes, {}), // { [promptId]: { vote: "up"|"down"|null, tags: string[], note: string, updatedAt: string } }
     syncUrl: resolveInitialSyncUrl(),
     syncStatus: "local", // "local" | "syncing" | "synced" | "error"
-    remoteState: null, // { votes: {}, myVotes: {}, customPrompts: [], reviewerCount: 0 }
+    remoteState: null, // { votes: {}, myVotes: {}, customPrompts: [], reviewers: [], reviewerCount: 0 }
+    inFlightPosts: 0,
     view: "all",
     category: "all",
     bookType: "all",
@@ -85,17 +90,37 @@
     }
   }
 
-  function loadOrCreateReviewerId() {
-    let id = loadString(STORAGE_KEYS.reviewerId, "");
-    if (!id) {
-      id =
-        "rev-" +
-        Date.now().toString(36) +
-        "-" +
-        Math.random().toString(36).slice(2, 8);
-      saveString(STORAGE_KEYS.reviewerId, id);
+  function makePersonId(name) {
+    const slug = String(name || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60);
+    return slug ? `person-${slug}` : "";
+  }
+
+  function getInitials(name) {
+    const parts = String(name || "")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (parts.length === 0) return "?";
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  }
+
+  function loadInitialReviewerId(name) {
+    const stored = loadString(STORAGE_KEYS.reviewerId, "").trim();
+    if (stored) return stored;
+    if (name) {
+      const derived = makePersonId(name);
+      if (derived) {
+        saveString(STORAGE_KEYS.reviewerId, derived);
+        return derived;
+      }
     }
-    return id;
+    return "";
   }
 
   function loadBasePrompts() {
@@ -255,19 +280,97 @@
   // Google Sheet Sync
   // ========================================================================
 
+  function getKnownReviewers() {
+    const byId = new Map();
+
+    function addEntry(id, name, voteCount) {
+      const cleanName = String(name || "").trim();
+      const cleanId = String(id || "").trim() || makePersonId(cleanName);
+      if (!cleanId || !cleanName) return;
+      if (cleanName.toLowerCase() === "teammate" || cleanName.toLowerCase() === "anonymous") {
+        return;
+      }
+      const existing = byId.get(cleanId);
+      if (!existing) {
+        byId.set(cleanId, {
+          id: cleanId,
+          name: cleanName,
+          voteCount: Number(voteCount) || 0,
+        });
+      } else {
+        if (cleanName && existing.name === "Teammate") existing.name = cleanName;
+        if (Number(voteCount) > existing.voteCount) {
+          existing.voteCount = Number(voteCount);
+        }
+      }
+    }
+
+    if (state.remoteState) {
+      if (Array.isArray(state.remoteState.reviewers)) {
+        for (const r of state.remoteState.reviewers) {
+          addEntry(r.id, r.name, r.voteCount);
+        }
+      }
+      // Fallback: derive people from notes & custom prompts even on v1 Apps Script
+      const votes = state.remoteState.votes || {};
+      for (const v of Object.values(votes)) {
+        if (v && Array.isArray(v.notes)) {
+          for (const n of v.notes) {
+            addEntry(n.reviewerId, n.reviewerName, 0);
+          }
+        }
+      }
+      const customPrompts = state.remoteState.customPrompts || [];
+      for (const p of customPrompts) {
+        addEntry(p.reviewerId, p.authorName, 0);
+      }
+    }
+
+    if (Array.isArray(state.localKnownReviewers)) {
+      for (const r of state.localKnownReviewers) {
+        addEntry(r.id, r.name, r.voteCount || 0);
+      }
+    }
+
+    if (state.reviewerName && state.reviewerId) {
+      addEntry(state.reviewerId, state.reviewerName, 0);
+    }
+
+    return Array.from(byId.values()).sort((a, b) =>
+      a.name.toLowerCase().localeCompare(b.name.toLowerCase())
+    );
+  }
+
+  function rememberLocalReviewer(id, name) {
+    if (!id || !name) return;
+    const list = Array.isArray(state.localKnownReviewers)
+      ? [...state.localKnownReviewers]
+      : [];
+    const idx = list.findIndex((r) => r.id === id);
+    if (idx === -1) {
+      list.push({ id, name });
+    } else {
+      list[idx].name = name;
+    }
+    state.localKnownReviewers = list;
+    saveJson(STORAGE_KEYS.knownReviewers, list);
+  }
+
   async function fetchRemoteState(quiet) {
     if (!state.syncUrl) {
       state.syncStatus = "local";
       updateSyncUI();
+      renderReviewerPicker();
       return false;
     }
 
     state.syncStatus = "syncing";
     updateSyncUI();
+    renderReviewerPicker();
 
     try {
       const sep = state.syncUrl.includes("?") ? "&" : "?";
-      const url = `${state.syncUrl}${sep}reviewerId=${encodeURIComponent(state.reviewerId)}&t=${Date.now()}`;
+      const url = `${state.syncUrl}${sep}reviewerId=${encodeURIComponent(state.reviewerId || "")}&t=${Date.now()}`;
       const res = await fetch(url, {
         method: "GET",
         credentials: "omit",
@@ -284,12 +387,14 @@
       state.syncStatus = "synced";
       updateSyncUI();
       renderAll();
+      renderReviewerPicker();
       if (!quiet) showToast("Synced latest team votes");
       return true;
     } catch (err) {
       console.error("Sheet sync GET failed:", err);
       state.syncStatus = "error";
       updateSyncUI();
+      renderReviewerPicker();
       if (!quiet) {
         showToast("Could not reach Google Sheet — working locally");
       }
@@ -302,25 +407,27 @@
       votes: data.votes || {},
       myVotes: data.myVotes || {},
       customPrompts: Array.isArray(data.customPrompts) ? data.customPrompts : [],
+      reviewers: Array.isArray(data.reviewers) ? data.reviewers : [],
       reviewerCount: Number(data.reviewerCount) || 0,
       serverTime: data.serverTime || "",
     };
 
-    // Hydrate any votes this reviewer previously submitted on this browser if local was cleared
-    const serverMine = state.remoteState.myVotes;
-    let changed = false;
-    for (const [promptId, rec] of Object.entries(serverMine)) {
-      if (!state.myVotes[promptId] && (rec.vote || rec.note || (rec.tags && rec.tags.length))) {
-        state.myVotes[promptId] = {
-          vote: rec.vote || null,
-          tags: Array.isArray(rec.tags) ? rec.tags : [],
-          note: rec.note || "",
-          updatedAt: rec.updatedAt || "",
-        };
-        changed = true;
+    // Keep this reviewer's votes authoritatively synced across devices when no local write is in flight
+    if (state.reviewerId && state.inFlightPosts === 0 && data.myVotes) {
+      const nextMine = {};
+      for (const [promptId, rec] of Object.entries(data.myVotes)) {
+        if (rec && (rec.vote || rec.note || (rec.tags && rec.tags.length))) {
+          nextMine[promptId] = {
+            vote: rec.vote || null,
+            tags: Array.isArray(rec.tags) ? rec.tags : [],
+            note: rec.note || "",
+            updatedAt: rec.updatedAt || "",
+          };
+        }
       }
+      state.myVotes = nextMine;
+      saveJson(STORAGE_KEYS.myVotes, state.myVotes);
     }
-    if (changed) saveJson(STORAGE_KEYS.myVotes, state.myVotes);
 
     // Prune local prompts that have already landed on the server
     const remoteIds = new Set(state.remoteState.customPrompts.map((p) => p.id));
@@ -330,8 +437,17 @@
     }
   }
 
-  async function postToSheet(payload) {
-    if (!state.syncUrl) return;
+  async function postToSheet(payload, options) {
+    if (!state.syncUrl) return null;
+    const opts = options || {};
+    state.inFlightPosts += 1;
+    let decremented = false;
+    const release = () => {
+      if (!decremented) {
+        decremented = true;
+        state.inFlightPosts = Math.max(0, state.inFlightPosts - 1);
+      }
+    };
     try {
       // Use text/plain so the browser sends a CORS simple request (no preflight OPTIONS)
       const res = await fetch(state.syncUrl, {
@@ -344,16 +460,85 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (data && data.ok !== false) {
+        release();
         applyRemoteState(data);
         state.syncStatus = "synced";
         updateSyncUI();
         renderAll();
+        renderReviewerPicker();
+        return data;
       }
+      if (!opts.ignoreUnsupported) {
+        throw new Error((data && data.error) || "Sync error");
+      }
+      return data;
     } catch (err) {
-      console.error("Sheet sync POST failed:", err);
-      state.syncStatus = "error";
-      updateSyncUI();
-      showToast("Saved locally — Sheet sync will retry");
+      if (!opts.ignoreUnsupported) {
+        console.error("Sheet sync POST failed:", err);
+        state.syncStatus = "error";
+        updateSyncUI();
+        showToast("Saved locally — Sheet sync will retry");
+      }
+      return null;
+    } finally {
+      release();
+    }
+  }
+
+  async function selectReviewer(id, name, options) {
+    const cleanName = String(name || "").trim();
+    if (!cleanName) return;
+
+    const existingList = getKnownReviewers();
+    const matched = existingList.find(
+      (r) =>
+        (id && r.id === id) ||
+        r.name.toLowerCase() === cleanName.toLowerCase()
+    );
+
+    const finalId = matched ? matched.id : id || makePersonId(cleanName);
+    const finalName = matched ? matched.name : cleanName;
+    const isSwitching = state.reviewerId !== finalId;
+
+    state.reviewerId = finalId;
+    state.reviewerName = finalName;
+    saveString(STORAGE_KEYS.reviewerId, finalId);
+    saveString(STORAGE_KEYS.reviewerName, finalName);
+    rememberLocalReviewer(finalId, finalName);
+
+    if (isSwitching) {
+      state.myVotes = {};
+      saveJson(STORAGE_KEYS.myVotes, {});
+    }
+
+    updateReviewerUI();
+    closeModal("reviewer-modal", true);
+    renderAll();
+
+    const opts = options || {};
+    if (state.syncUrl) {
+      if (!matched && !opts.skipRegister) {
+        const registered = await postToSheet(
+          {
+            type: "register_reviewer",
+            reviewerId: finalId,
+            reviewerName: finalName,
+          },
+          { ignoreUnsupported: true }
+        );
+        if (!registered || registered.ok === false) {
+          await fetchRemoteState(true);
+        }
+      } else {
+        await fetchRemoteState(true);
+      }
+    }
+
+    const syncedCount = Object.values(state.myVotes).filter((v) => v && v.vote).length;
+    if (matched && syncedCount > 0) {
+      showToast(`Welcome back, ${finalName} — synced ${syncedCount} ${syncedCount === 1 ? "vote" : "votes"}`);
+    } else {
+      showToast(`Reviewing as ${finalName}`);
     }
   }
 
@@ -1252,6 +1437,83 @@
   // Modals & Event Wiring
   // ========================================================================
 
+  function renderReviewerPicker() {
+    const loadingEl = document.getElementById("reviewer-picker-loading");
+    const sectionEl = document.getElementById("existing-reviewers-section");
+    const listEl = document.getElementById("reviewer-picker-list");
+    const dividerEl = document.getElementById("reviewer-divider");
+    const titleEl = document.getElementById("reviewer-modal-title");
+    const subtitleEl = document.getElementById("reviewer-modal-subtitle");
+    const inputLabelEl = document.getElementById("reviewer-input-label");
+    const submitBtn = document.getElementById("reviewer-submit-btn");
+    const closeBtn = document.getElementById("reviewer-close-btn");
+    const cancelBtn = document.getElementById("reviewer-cancel-btn");
+
+    if (!listEl) return;
+
+    const isRequiredGate = !state.reviewerName;
+    if (closeBtn) closeBtn.hidden = isRequiredGate;
+    if (cancelBtn) cancelBtn.hidden = isRequiredGate;
+
+    if (titleEl) {
+      titleEl.textContent = isRequiredGate
+        ? "Who’s reviewing today?"
+        : "Switch reviewer";
+    }
+    if (subtitleEl) {
+      subtitleEl.textContent = isRequiredGate
+        ? "Choose your name or add yourself so your votes, notes, and prompt ideas stay in sync across devices."
+        : "Pick another person or add a new name to sync their votes on this device.";
+    }
+    if (submitBtn) {
+      submitBtn.textContent = isRequiredGate ? "Start reviewing" : "Switch name";
+    }
+
+    const reviewers = getKnownReviewers();
+    const isInitialLoading =
+      Boolean(state.syncUrl) &&
+      state.syncStatus === "syncing" &&
+      !state.remoteState;
+
+    if (loadingEl) loadingEl.hidden = !isInitialLoading;
+
+    if (reviewers.length > 0) {
+      sectionEl.hidden = false;
+      dividerEl.hidden = false;
+      if (inputLabelEl) inputLabelEl.textContent = "Add a new name";
+
+      listEl.innerHTML = reviewers
+        .map((r) => {
+          const isCurrent = r.id === state.reviewerId && Boolean(state.reviewerName);
+          const sub = isCurrent
+            ? "Currently selected"
+            : r.voteCount > 0
+              ? `${r.voteCount} ${r.voteCount === 1 ? "vote" : "votes"}`
+              : "Tap to continue";
+          return `
+            <button
+              type="button"
+              class="reviewer-option ${isCurrent ? "is-current" : ""}"
+              data-pick-reviewer-id="${escapeHtml(r.id)}"
+              data-pick-reviewer-name="${escapeHtml(r.name)}"
+            >
+              <span class="reviewer-avatar" aria-hidden="true">${escapeHtml(getInitials(r.name))}</span>
+              <span class="reviewer-meta">
+                <span class="reviewer-option-name">${escapeHtml(r.name)}</span>
+                <span class="reviewer-option-sub">${escapeHtml(sub)}</span>
+              </span>
+            </button>
+          `;
+        })
+        .join("");
+    } else {
+      sectionEl.hidden = true;
+      dividerEl.hidden = true;
+      if (inputLabelEl) inputLabelEl.textContent = "Your name";
+      listEl.innerHTML = "";
+    }
+  }
+
   function openModal(id) {
     const el = document.getElementById(id);
     if (!el) return;
@@ -1264,19 +1526,24 @@
       document.getElementById("sync-url-input").value = state.syncUrl || "";
       updateSyncUI();
     } else if (id === "reviewer-modal") {
+      renderReviewerPicker();
       const input = document.getElementById("reviewer-name-input");
-      input.value = state.reviewerName || "";
+      input.value = "";
       window.setTimeout(() => input.focus(), 40);
     } else if (id === "add-modal") {
       const authorInput = document.getElementById("new-author");
-      if (!authorInput.value && state.reviewerName) {
+      if (state.reviewerName) {
         authorInput.value = state.reviewerName;
       }
       window.setTimeout(() => document.getElementById("new-question").focus(), 40);
     }
   }
 
-  function closeModal(id) {
+  function closeModal(id, force) {
+    // Keep the welcome identity gate open on first visit until a reviewer is chosen
+    if (id === "reviewer-modal" && !state.reviewerName && !force) {
+      return;
+    }
     const el = document.getElementById(id);
     if (!el) return;
     el.hidden = true;
@@ -1378,14 +1645,26 @@
       const id = btn.dataset.id;
 
       if (action === "vote" && id) {
+        if (!state.reviewerName) {
+          openModal("reviewer-modal");
+          return;
+        }
         handleVote(id, btn.dataset.vote);
       } else if (action === "toggle-drawer" && id) {
         if (state.openDrawers.has(id)) state.openDrawers.delete(id);
         else state.openDrawers.add(id);
         renderPromptList();
       } else if (action === "toggle-tag" && id) {
+        if (!state.reviewerName) {
+          openModal("reviewer-modal");
+          return;
+        }
         handleToggleReasonTag(id, btn.dataset.tag);
       } else if (action === "save-note" && id) {
+        if (!state.reviewerName) {
+          openModal("reviewer-modal");
+          return;
+        }
         const input = document.querySelector(`[data-note-input="${CSS.escape(id)}"]`);
         handleSaveNote(id, input ? input.value : "");
       } else if (action === "reset-filters") {
@@ -1406,16 +1685,28 @@
       );
     });
 
-    // Reviewer name form
+    // Reviewer picker card click (delegated)
+    document
+      .getElementById("reviewer-picker-list")
+      .addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-pick-reviewer-id]");
+        if (!btn) return;
+        const pickedId = btn.dataset.pickReviewerId;
+        const pickedName = btn.dataset.pickReviewerName;
+        void selectReviewer(pickedId, pickedName);
+      });
+
+    // Reviewer add-new-name form
     document.getElementById("reviewer-form").addEventListener("submit", (e) => {
       e.preventDefault();
-      const val = document.getElementById("reviewer-name-input").value.trim();
-      state.reviewerName = val;
-      saveString(STORAGE_KEYS.reviewerName, val);
-      updateReviewerUI();
-      closeModal("reviewer-modal");
-      showToast(val ? `Reviewing as ${val}` : "Reviewer name cleared");
-      renderPromptList();
+      const input = document.getElementById("reviewer-name-input");
+      const val = input.value.trim();
+      if (!val) {
+        showToast("Please enter your name or pick one from the list");
+        input.focus();
+        return;
+      }
+      void selectReviewer("", val);
     });
 
     // Export modal buttons
@@ -1554,6 +1845,10 @@
   updateSyncUI();
   bindEvents();
   renderAll();
+
+  if (!state.reviewerName) {
+    openModal("reviewer-modal");
+  }
 
   if (state.syncUrl) {
     void fetchRemoteState(true);

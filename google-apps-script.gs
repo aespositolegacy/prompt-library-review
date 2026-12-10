@@ -6,17 +6,20 @@
  * 2. Open Extensions -> Apps Script.
  * 3. Delete any starter code and paste this entire file, then Save.
  * 4. Click Deploy -> New deployment -> Select type: Web app.
- *    - Description: Prompt Review Sync v1
+ *    - Description: Prompt Review Sync v2
  *    - Execute as: Me
  *    - Who has access: Anyone
  * 5. Click Deploy, authorize the permissions, and copy the Web App URL
  *    (it ends in /exec).
- * 6. Paste that URL into config.js (`syncUrl`) in the GitHub repo, OR paste it
- *    in the "Sheet Sync" modal on the prototype page to generate a share link.
+ * 6. Paste that URL into config.js (`syncUrl`) in the GitHub repo.
+ *
+ * Updating an existing deployment (keeps the EXACT same URL):
+ *   Deploy -> Manage deployments -> Edit (pencil) -> Version: New version -> Deploy
  */
 
 var VOTES_SHEET_NAME = "Votes";
 var PROMPTS_SHEET_NAME = "Suggested Prompts";
+var REVIEWERS_SHEET_NAME = "Reviewers";
 
 var VOTES_HEADERS = [
   "updatedAt",
@@ -38,6 +41,8 @@ var PROMPTS_HEADERS = [
   "authorName",
   "reviewerId",
 ];
+
+var REVIEWERS_HEADERS = ["joinedAt", "reviewerId", "reviewerName"];
 
 function getOrCreateSheet_(ss, name, headers) {
   var sheet = ss.getSheetByName(name);
@@ -67,14 +72,55 @@ function clampText_(value, maxLen) {
     .slice(0, maxLen);
 }
 
+function upsertReviewer_(ss, reviewerId, reviewerName, now) {
+  if (!reviewerId || !reviewerName) return;
+  var sheet = getOrCreateSheet_(ss, REVIEWERS_SHEET_NAME, REVIEWERS_HEADERS);
+  var rows = sheet.getDataRange().getValues();
+  for (var i = 1; i < rows.length; i++) {
+    if (String(rows[i][1] || "").trim() === reviewerId) {
+      if (String(rows[i][2] || "").trim() !== reviewerName) {
+        sheet.getRange(i + 1, 3).setValue(reviewerName);
+      }
+      return;
+    }
+  }
+  sheet.appendRow([now, reviewerId, reviewerName]);
+}
+
 function buildState_(ss, currentReviewerId) {
   var votesSheet = getOrCreateSheet_(ss, VOTES_SHEET_NAME, VOTES_HEADERS);
   var promptsSheet = getOrCreateSheet_(ss, PROMPTS_SHEET_NAME, PROMPTS_HEADERS);
+  var reviewersSheet = getOrCreateSheet_(ss, REVIEWERS_SHEET_NAME, REVIEWERS_HEADERS);
 
   var votesByPrompt = {};
   var myVotes = {};
-  var reviewerSet = {};
+  var reviewerMap = {}; // { [reviewerId]: { id, name, voteCount } }
 
+  function ensureReviewer_(id, name) {
+    if (!id) return null;
+    if (!reviewerMap[id]) {
+      reviewerMap[id] = {
+        id: id,
+        name: name || "Teammate",
+        voteCount: 0,
+      };
+    } else if (name && name !== "Teammate") {
+      reviewerMap[id].name = name;
+    }
+    return reviewerMap[id];
+  }
+
+  // 1. Seed from Reviewers tab
+  var reviewerRows = reviewersSheet.getDataRange().getValues();
+  for (var r = 1; r < reviewerRows.length; r++) {
+    var rId0 = String(reviewerRows[r][1] || "").trim();
+    var rName0 = String(reviewerRows[r][2] || "").trim();
+    if (rId0 && rName0) {
+      ensureReviewer_(rId0, rName0);
+    }
+  }
+
+  // 2. Aggregate Votes
   var voteRows = votesSheet.getDataRange().getValues();
   for (var i = 1; i < voteRows.length; i++) {
     var row = voteRows[i];
@@ -88,7 +134,10 @@ function buildState_(ss, currentReviewerId) {
 
     if (!promptId) continue;
 
-    if (reviewerId) reviewerSet[reviewerId] = true;
+    var rec = ensureReviewer_(reviewerId, reviewerName);
+    if (rec && (vote === "up" || vote === "down")) {
+      rec.voteCount += 1;
+    }
 
     if (!votesByPrompt[promptId]) {
       votesByPrompt[promptId] = { up: 0, down: 0, notes: [] };
@@ -127,6 +176,7 @@ function buildState_(ss, currentReviewerId) {
     }
   }
 
+  // 3. Aggregate Suggested Prompts
   var customPrompts = [];
   var promptRows = promptsSheet.getDataRange().getValues();
   for (var j = 1; j < promptRows.length; j++) {
@@ -135,8 +185,9 @@ function buildState_(ss, currentReviewerId) {
     var question = String(prow[4] || "").trim();
     if (!pId || !question) continue;
 
+    var pAuthor = String(prow[6] || "").trim() || "Teammate";
     var pReviewerId = String(prow[7] || "").trim();
-    if (pReviewerId) reviewerSet[pReviewerId] = true;
+    if (pReviewerId) ensureReviewer_(pReviewerId, pAuthor);
 
     customPrompts.push({
       id: pId,
@@ -145,15 +196,28 @@ function buildState_(ss, currentReviewerId) {
       bookType: String(prow[3] || "core").trim() || "core",
       question: question,
       hint: String(prow[5] || "").trim(),
-      authorName: String(prow[6] || "").trim() || "Teammate",
+      authorName: pAuthor,
+      reviewerId: pReviewerId,
       createdAt: String(prow[0] || ""),
     });
   }
 
+  var reviewers = Object.keys(reviewerMap)
+    .map(function (k) {
+      return reviewerMap[k];
+    })
+    .filter(function (entry) {
+      return entry.name && entry.name !== "Teammate";
+    })
+    .sort(function (a, b) {
+      return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+    });
+
   return {
     ok: true,
     serverTime: new Date().toISOString(),
-    reviewerCount: Object.keys(reviewerSet).length,
+    reviewerCount: reviewers.length,
+    reviewers: reviewers,
     votes: votesByPrompt,
     myVotes: myVotes,
     customPrompts: customPrompts,
@@ -182,6 +246,16 @@ function doPost(e) {
     var type = String(body.type || "");
     var now = new Date().toISOString();
 
+    if (type === "register_reviewer") {
+      var regId = clampText_(body.reviewerId, 120);
+      var regName = clampText_(body.reviewerName, 80);
+      if (!regId || !regName) {
+        return jsonResponse_({ ok: false, error: "Missing reviewerId or reviewerName" });
+      }
+      upsertReviewer_(ss, regId, regName, now);
+      return jsonResponse_(buildState_(ss, regId));
+    }
+
     if (type === "vote") {
       var promptId = clampText_(body.promptId, 120);
       var reviewerId = clampText_(body.reviewerId, 120);
@@ -200,6 +274,10 @@ function doPost(e) {
 
       if (!promptId || !reviewerId) {
         return jsonResponse_({ ok: false, error: "Missing promptId or reviewerId" });
+      }
+
+      if (reviewerName && reviewerName !== "Teammate") {
+        upsertReviewer_(ss, reviewerId, reviewerName, now);
       }
 
       var votesSheet = getOrCreateSheet_(ss, VOTES_SHEET_NAME, VOTES_HEADERS);
@@ -242,6 +320,10 @@ function doPost(e) {
 
       if (!question) {
         return jsonResponse_({ ok: false, error: "Question is required" });
+      }
+
+      if (rId && authorName && authorName !== "Teammate") {
+        upsertReviewer_(ss, rId, authorName, now);
       }
 
       var promptsSheet = getOrCreateSheet_(ss, PROMPTS_SHEET_NAME, PROMPTS_HEADERS);

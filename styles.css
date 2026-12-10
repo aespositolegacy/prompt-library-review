@@ -1281,6 +1281,107 @@ button {
 }
 
 /* ==========================================================================
+   Reviewer Identity Picker Modal
+   ========================================================================== */
+
+.reviewer-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 8px;
+}
+
+.reviewer-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: #ffffff;
+  text-align: left;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
+}
+
+.reviewer-option:hover {
+  border-color: var(--navy-500);
+  background: var(--gold-50);
+}
+
+.reviewer-option:active {
+  transform: scale(0.98);
+}
+
+.reviewer-option.is-current {
+  border-color: var(--seafoam-600);
+  background: var(--seafoam-100);
+}
+
+.reviewer-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-full);
+  background: var(--navy-700);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.reviewer-option.is-current .reviewer-avatar {
+  background: var(--seafoam-700);
+}
+
+.reviewer-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.reviewer-option-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--navy-900);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reviewer-option-sub {
+  font-size: 12px;
+  color: var(--warm-500);
+}
+
+.reviewer-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--warm-500);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.reviewer-divider::before,
+.reviewer-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--warm-200);
+}
+
+.reviewer-loading {
+  font-size: 13px;
+  color: var(--warm-500);
+  padding: 6px 0;
+}
+
+/* ==========================================================================
    Responsive
    ========================================================================== */
 
