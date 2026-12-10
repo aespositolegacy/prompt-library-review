@@ -11,7 +11,7 @@
  */
 window.PROMPT_REVIEW_CONFIG = {
   syncUrl:
-    "https://script.google.com/macros/s/AKfycbwauYJfTblwOUCFfjV3u3DUwugL6KwYDic_rOvQ7KY9pdhP3RncaplaM7Y6Qct3fU6lTw/exec",
+    "https://script.google.com/macros/s/AKfycbye4JtoUzRjtbpiTth3JzZpnBkBKq05PaWqtceo6XV4UuXgakosm4lNGfEL8C4HgSQJ_A/exec",
   title: "Living Legacies · Prompt Library Review",
   pollIntervalMs: 30000,
 };
