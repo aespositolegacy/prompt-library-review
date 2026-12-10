@@ -944,6 +944,28 @@ button {
   flex: 1;
 }
 
+.note-draft-status {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--warm-500);
+  min-height: 16px;
+}
+
+.note-draft-status.is-unsaved {
+  color: var(--gold-800);
+  font-weight: 500;
+}
+
+.note-draft-status.is-synced {
+  color: var(--seafoam-700);
+}
+
+.inline-action.has-draft {
+  background: var(--gold-100);
+  border-color: var(--gold-500);
+  color: var(--gold-900);
+}
+
 .team-notes-list {
   display: flex;
   flex-direction: column;

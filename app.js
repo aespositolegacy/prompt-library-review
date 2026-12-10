@@ -11,6 +11,8 @@
     reviewerName: "ll_pr_reviewer_name",
     knownReviewers: "ll_pr_known_reviewers_v1",
     myVotes: "ll_pr_my_votes_v1",
+    noteDrafts: "ll_pr_note_drafts_v1",
+    pendingUploads: "ll_pr_pending_uploads_v1",
     localPrompts: "ll_pr_local_prompts_v1",
     syncUrl: "ll_pr_sync_url_v1",
     customLibrary: "ll_pr_custom_library_v1",
@@ -36,10 +38,13 @@
     basePrompts: loadBasePrompts(),
     localPrompts: loadJson(STORAGE_KEYS.localPrompts, []),
     myVotes: loadJson(STORAGE_KEYS.myVotes, {}), // { [promptId]: { vote: "up"|"down"|null, tags: string[], note: string, updatedAt: string } }
+    noteDrafts: loadJson(STORAGE_KEYS.noteDrafts, {}), // { [promptId]: string }
+    pendingUploads: loadJson(STORAGE_KEYS.pendingUploads, {}), // { [promptId]: payload }
     syncUrl: resolveInitialSyncUrl(),
     syncStatus: "local", // "local" | "syncing" | "synced" | "error"
     remoteState: null, // { votes: {}, myVotes: {}, customPrompts: [], reviewers: [], reviewerCount: 0 }
     inFlightPosts: 0,
+    pendingListRender: false,
     view: "all",
     category: "all",
     bookType: "all",
@@ -356,6 +361,39 @@
     saveJson(STORAGE_KEYS.knownReviewers, list);
   }
 
+  function isTypingInPromptList() {
+    const active = document.activeElement;
+    if (!active) return false;
+    const listEl = document.getElementById("prompt-list");
+    return Boolean(
+      listEl &&
+        listEl.contains(active) &&
+        (active.tagName === "TEXTAREA" || active.tagName === "INPUT")
+    );
+  }
+
+  function queuePendingUpload(key, payload) {
+    if (!key) return;
+    state.pendingUploads[key] = payload;
+    saveJson(STORAGE_KEYS.pendingUploads, state.pendingUploads);
+  }
+
+  function clearPendingUpload(key) {
+    if (!key || !Object.prototype.hasOwnProperty.call(state.pendingUploads, key)) return;
+    delete state.pendingUploads[key];
+    saveJson(STORAGE_KEYS.pendingUploads, state.pendingUploads);
+  }
+
+  async function flushPendingUploads() {
+    if (!state.syncUrl || state.inFlightPosts > 0) return;
+    const entries = Object.entries(state.pendingUploads);
+    if (entries.length === 0) return;
+    for (const [key, payload] of entries) {
+      const res = await postToSheet(payload, { pendingKey: key, silentRetry: true });
+      if (!res || res.ok === false) break;
+    }
+  }
+
   async function fetchRemoteState(quiet) {
     if (!state.syncUrl) {
       state.syncStatus = "local";
@@ -386,9 +424,24 @@
       applyRemoteState(data);
       state.syncStatus = "synced";
       updateSyncUI();
-      renderAll();
       renderReviewerPicker();
+
+      // Never wipe/rebuild the prompt list DOM while the reviewer is actively typing a note
+      if (quiet && isTypingInPromptList()) {
+        renderStatsAndCounts();
+        renderCategoryPills();
+        state.pendingListRender = true;
+      } else {
+        renderAll();
+      }
+
       if (!quiet) showToast("Synced latest team votes");
+
+      // Automatically upload any locally queued changes once connected
+      if (Object.keys(state.pendingUploads).length > 0) {
+        void flushPendingUploads();
+      }
+
       return true;
     } catch (err) {
       console.error("Sheet sync GET failed:", err);
@@ -412,7 +465,8 @@
       serverTime: data.serverTime || "",
     };
 
-    // Keep this reviewer's votes authoritatively synced across devices when no local write is in flight
+    // Keep this reviewer's votes authoritatively synced across devices when no local write is in flight,
+    // while preserving any locally saved entries still waiting to upload.
     if (state.reviewerId && state.inFlightPosts === 0 && data.myVotes) {
       const nextMine = {};
       for (const [promptId, rec] of Object.entries(data.myVotes)) {
@@ -424,6 +478,13 @@
             note: rec.note || "",
             updatedAt: rec.updatedAt || "",
           };
+        }
+      }
+      for (const promptId of Object.keys(state.pendingUploads)) {
+        if (state.myVotes[promptId]) {
+          nextMine[promptId] = state.myVotes[promptId];
+        } else {
+          delete nextMine[promptId];
         }
       }
       state.myVotes = nextMine;
@@ -441,6 +502,12 @@
   async function postToSheet(payload, options) {
     if (!state.syncUrl) return null;
     const opts = options || {};
+    const pendingKey =
+      opts.pendingKey ||
+      (payload && payload.type === "vote" && payload.promptId && payload.promptId !== "__reviewer__"
+        ? payload.promptId
+        : "");
+
     state.inFlightPosts += 1;
     let decremented = false;
     const release = () => {
@@ -461,11 +528,18 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (data && data.ok !== false) {
+        if (pendingKey) clearPendingUpload(pendingKey);
         release();
         applyRemoteState(data);
         state.syncStatus = "synced";
         updateSyncUI();
-        renderAll();
+        if (isTypingInPromptList()) {
+          renderStatsAndCounts();
+          renderCategoryPills();
+          state.pendingListRender = true;
+        } else {
+          renderAll();
+        }
         renderReviewerPicker();
         return data;
       }
@@ -474,11 +548,14 @@
       }
       return data;
     } catch (err) {
+      if (pendingKey) queuePendingUpload(pendingKey, payload);
       if (!opts.ignoreUnsupported) {
         console.error("Sheet sync POST failed:", err);
         state.syncStatus = "error";
         updateSyncUI();
-        showToast("Saved locally — Sheet sync will retry");
+        if (!opts.silentRetry) {
+          showToast("Saved locally — will upload automatically when reconnected");
+        }
       }
       return null;
     } finally {
@@ -509,7 +586,11 @@
 
     if (isSwitching) {
       state.myVotes = {};
+      state.noteDrafts = {};
+      state.pendingUploads = {};
       saveJson(STORAGE_KEYS.myVotes, {});
+      saveJson(STORAGE_KEYS.noteDrafts, {});
+      saveJson(STORAGE_KEYS.pendingUploads, {});
     }
 
     updateReviewerUI();
@@ -654,6 +735,21 @@
     }
   }
 
+  function setNoteDraft(promptId, rawText) {
+    const text = String(rawText == null ? "" : rawText).slice(0, 800);
+    const savedNote = (state.myVotes[promptId] && state.myVotes[promptId].note) || "";
+    if (text.trim() === savedNote.trim()) {
+      if (Object.prototype.hasOwnProperty.call(state.noteDrafts, promptId)) {
+        delete state.noteDrafts[promptId];
+        saveJson(STORAGE_KEYS.noteDrafts, state.noteDrafts);
+      }
+      return false;
+    }
+    state.noteDrafts[promptId] = text;
+    saveJson(STORAGE_KEYS.noteDrafts, state.noteDrafts);
+    return true;
+  }
+
   function handleSaveNote(promptId, noteText) {
     const cleanNote = String(noteText || "").trim().slice(0, 800);
     const existing = state.myVotes[promptId] || {
@@ -676,6 +772,12 @@
       state.myVotes[promptId] = updated;
     }
 
+    if (Object.prototype.hasOwnProperty.call(state.noteDrafts, promptId)) {
+      delete state.noteDrafts[promptId];
+      saveJson(STORAGE_KEYS.noteDrafts, state.noteDrafts);
+    }
+
+    state.pendingListRender = false;
     saveJson(STORAGE_KEYS.myVotes, state.myVotes);
     renderAll();
     showToast(cleanNote ? "Editorial note saved" : "Note cleared");
@@ -994,6 +1096,27 @@
     const countLabel = document.getElementById("results-count-label");
     const clearBtn = document.getElementById("clear-filters-btn");
 
+    state.pendingListRender = false;
+
+    // Belt-and-suspenders: if any note textarea inside the list is currently focused,
+    // capture its draft and cursor selection before rebuilding the DOM so nothing is ever lost.
+    let activeDraftSnapshot = null;
+    const activeEl = document.activeElement;
+    if (
+      activeEl &&
+      container.contains(activeEl) &&
+      activeEl.dataset &&
+      activeEl.dataset.noteInput
+    ) {
+      const activeId = activeEl.dataset.noteInput;
+      setNoteDraft(activeId, activeEl.value);
+      activeDraftSnapshot = {
+        id: activeId,
+        start: activeEl.selectionStart,
+        end: activeEl.selectionEnd,
+      };
+    }
+
     const filtered = getFilteredPrompts();
     const hasFilters =
       state.view !== "all" ||
@@ -1040,6 +1163,13 @@
         const bookLabel = BOOK_TYPE_MAP.get(p.bookType) || "Core Library";
         const isDrawerOpen = state.openDrawers.has(p.id);
 
+        const hasDraft = Object.prototype.hasOwnProperty.call(state.noteDrafts, p.id);
+        const textareaValue = hasDraft ? state.noteDrafts[p.id] : stats.myNote;
+        const isPendingUpload = Object.prototype.hasOwnProperty.call(
+          state.pendingUploads,
+          p.id
+        );
+
         const cardVoteClass =
           stats.myVote === "up"
             ? "is-voted-up"
@@ -1066,10 +1196,26 @@
               : [...REASON_TAGS.up, ...REASON_TAGS.down];
 
         const noteCount = stats.notes.length;
-        const noteBtnLabel =
-          noteCount > 0
+        const noteBtnLabel = hasDraft
+          ? "Unsaved draft"
+          : noteCount > 0
             ? `${noteCount} ${noteCount === 1 ? "note" : "notes"} / rewrite`
             : "Add note or rewrite";
+
+        const draftStatusClass = hasDraft || isPendingUpload
+          ? "is-unsaved"
+          : stats.myNote
+            ? "is-synced"
+            : "";
+        const draftStatusText = hasDraft
+          ? 'Draft saved locally · Click "Save note" (or ⌘/Ctrl+Enter) to upload'
+          : isPendingUpload
+            ? "Saved locally · Will upload automatically when reconnected"
+            : stats.myNote
+              ? state.syncUrl
+                ? "Uploaded to shared sheet"
+                : "Saved in this browser"
+              : "";
 
         return `
           <article class="prompt-card ${cardVoteClass}" data-prompt-id="${escapeHtml(p.id)}">
@@ -1129,7 +1275,7 @@
                   <div class="prompt-footer-left">
                     <button
                       type="button"
-                      class="inline-action ${noteCount > 0 ? "has-content" : ""}"
+                      class="inline-action ${hasDraft ? "has-draft" : noteCount > 0 ? "has-content" : ""}"
                       data-action="toggle-drawer"
                       data-id="${escapeHtml(p.id)}"
                       aria-expanded="${isDrawerOpen ? "true" : "false"}"
@@ -1176,7 +1322,7 @@
                         maxlength="800"
                         data-note-input="${escapeHtml(p.id)}"
                         placeholder="Suggest tighter wording, a follow-up question, or explain why to keep/cut..."
-                      >${escapeHtml(stats.myNote)}</textarea>
+                      >${escapeHtml(textareaValue)}</textarea>
                       <button
                         type="button"
                         class="btn btn-primary btn-sm"
@@ -1186,6 +1332,7 @@
                         Save note
                       </button>
                     </div>
+                    <p class="note-draft-status ${draftStatusClass}" data-draft-status="${escapeHtml(p.id)}">${escapeHtml(draftStatusText)}</p>
                   </div>
 
                   ${
@@ -1233,6 +1380,23 @@
         `;
       })
       .join("");
+
+    if (activeDraftSnapshot) {
+      const restored = container.querySelector(
+        `[data-note-input="${CSS.escape(activeDraftSnapshot.id)}"]`
+      );
+      if (restored) {
+        restored.focus({ preventScroll: true });
+        try {
+          restored.setSelectionRange(
+            activeDraftSnapshot.start,
+            activeDraftSnapshot.end
+          );
+        } catch {
+          // Ignore selection restore issues
+        }
+      }
+    }
   }
 
   function renderAll() {
@@ -1655,7 +1819,9 @@
       .addEventListener("click", resetFilters);
 
     // Prompt list delegated actions
-    document.getElementById("prompt-list").addEventListener("click", (e) => {
+    const promptListEl = document.getElementById("prompt-list");
+
+    promptListEl.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-action]");
       if (!btn) return;
       const action = btn.dataset.action;
@@ -1689,6 +1855,60 @@
       } else if (action === "open-add") {
         openModal("add-modal");
       }
+    });
+
+    // Save note drafts locally on every keystroke so mid-thought text is never lost
+    promptListEl.addEventListener("input", (e) => {
+      const textarea = e.target.closest("[data-note-input]");
+      if (!textarea) return;
+      const id = textarea.dataset.noteInput;
+      if (!id) return;
+      const hasUnsaved = setNoteDraft(id, textarea.value);
+      const statusEl = promptListEl.querySelector(
+        `[data-draft-status="${CSS.escape(id)}"]`
+      );
+      if (statusEl) {
+        statusEl.className = `note-draft-status ${
+          hasUnsaved
+            ? "is-unsaved"
+            : state.myVotes[id] && state.myVotes[id].note
+              ? "is-synced"
+              : ""
+        }`;
+        statusEl.textContent = hasUnsaved
+          ? 'Draft saved locally · Click "Save note" (or ⌘/Ctrl+Enter) to upload'
+          : state.myVotes[id] && state.myVotes[id].note
+            ? state.syncUrl
+              ? "Uploaded to shared sheet"
+              : "Saved in this browser"
+            : "";
+      }
+    });
+
+    // Allow Cmd/Ctrl+Enter inside a note textarea to save & upload immediately
+    promptListEl.addEventListener("keydown", (e) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key !== "Enter") return;
+      const textarea = e.target.closest("[data-note-input]");
+      if (!textarea) return;
+      e.preventDefault();
+      const id = textarea.dataset.noteInput;
+      if (!id) return;
+      if (!state.reviewerName) {
+        openModal("reviewer-modal");
+        return;
+      }
+      handleSaveNote(id, textarea.value);
+    });
+
+    // If a background 30s poll arrived while the reviewer was typing, apply it gently once focus leaves
+    promptListEl.addEventListener("focusout", (e) => {
+      if (!state.pendingListRender) return;
+      if (!e.target.closest("[data-note-input]")) return;
+      window.setTimeout(() => {
+        if (state.pendingListRender && !isTypingInPromptList()) {
+          renderPromptList();
+        }
+      }, 180);
     });
 
     // Add prompt form
@@ -1758,11 +1978,15 @@
         return;
       }
       state.myVotes = {};
+      state.noteDrafts = {};
+      state.pendingUploads = {};
       state.localPrompts = [];
       state.basePrompts = Array.isArray(window.DEFAULT_PROMPTS)
         ? window.DEFAULT_PROMPTS
         : [];
       saveJson(STORAGE_KEYS.myVotes, {});
+      saveJson(STORAGE_KEYS.noteDrafts, {});
+      saveJson(STORAGE_KEYS.pendingUploads, {});
       saveJson(STORAGE_KEYS.localPrompts, []);
       saveString(STORAGE_KEYS.customLibrary, "");
       renderAll();
