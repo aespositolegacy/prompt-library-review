@@ -117,10 +117,17 @@
     } catch {
       // Ignore URL parse issues
     }
+    const fromConfig = String(CONFIG.syncUrl || "").trim();
+    if (fromConfig && isValidHttpUrl(fromConfig)) {
+      // Clear any stale localStorage URL override when the repo ships a configured syncUrl
+      const stored = loadString(STORAGE_KEYS.syncUrl, "").trim();
+      if (stored && stored !== fromConfig) {
+        saveString(STORAGE_KEYS.syncUrl, "");
+      }
+      return fromConfig;
+    }
     const stored = loadString(STORAGE_KEYS.syncUrl, "").trim();
     if (stored && isValidHttpUrl(stored)) return stored;
-    const fromConfig = String(CONFIG.syncUrl || "").trim();
-    if (fromConfig && isValidHttpUrl(fromConfig)) return fromConfig;
     return "";
   }
 
@@ -261,7 +268,12 @@
     try {
       const sep = state.syncUrl.includes("?") ? "&" : "?";
       const url = `${state.syncUrl}${sep}reviewerId=${encodeURIComponent(state.reviewerId)}&t=${Date.now()}`;
-      const res = await fetch(url, { method: "GET" });
+      const res = await fetch(url, {
+        method: "GET",
+        credentials: "omit",
+        redirect: "follow",
+        cache: "no-store",
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (!data || data.ok === false) {
@@ -324,6 +336,8 @@
       // Use text/plain so the browser sends a CORS simple request (no preflight OPTIONS)
       const res = await fetch(state.syncUrl, {
         method: "POST",
+        credentials: "omit",
+        redirect: "follow",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify(payload),
       });
