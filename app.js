@@ -1,0 +1,1548 @@
+/* ==========================================================================
+   Living Legacies — Prompt Library Review Application
+   Standalone static client with live Google Sheet sync + local fallback
+   ========================================================================== */
+
+(function () {
+  "use strict";
+
+  const STORAGE_KEYS = {
+    reviewerId: "ll_pr_reviewer_id",
+    reviewerName: "ll_pr_reviewer_name",
+    myVotes: "ll_pr_my_votes_v1",
+    localPrompts: "ll_pr_local_prompts_v1",
+    syncUrl: "ll_pr_sync_url_v1",
+    customLibrary: "ll_pr_custom_library_v1",
+  };
+
+  const CATEGORIES = window.PROMPT_REVIEW_CATEGORIES || [];
+  const BOOK_TYPES = window.PROMPT_REVIEW_BOOK_TYPES || [];
+  const REASON_TAGS = window.PROMPT_REVIEW_REASON_TAGS || { up: [], down: [] };
+  const CONFIG = window.PROMPT_REVIEW_CONFIG || {};
+
+  const CATEGORY_MAP = new Map(CATEGORIES.map((c) => [c.id, c.label]));
+  const BOOK_TYPE_MAP = new Map(BOOK_TYPES.map((b) => [b.id, b.label]));
+  const TAG_LABEL_MAP = new Map(
+    [...(REASON_TAGS.up || []), ...(REASON_TAGS.down || [])].map((t) => [t.id, t.label])
+  );
+
+  const state = {
+    reviewerId: loadOrCreateReviewerId(),
+    reviewerName: loadString(STORAGE_KEYS.reviewerName, ""),
+    basePrompts: loadBasePrompts(),
+    localPrompts: loadJson(STORAGE_KEYS.localPrompts, []),
+    myVotes: loadJson(STORAGE_KEYS.myVotes, {}), // { [promptId]: { vote: "up"|"down"|null, tags: string[], note: string, updatedAt: string } }
+    syncUrl: resolveInitialSyncUrl(),
+    syncStatus: "local", // "local" | "syncing" | "synced" | "error"
+    remoteState: null, // { votes: {}, myVotes: {}, customPrompts: [], reviewerCount: 0 }
+    view: "all",
+    category: "all",
+    bookType: "all",
+    search: "",
+    sort: "default",
+    openDrawers: new Set(),
+    pollTimer: null,
+  };
+
+  // ========================================================================
+  // Storage & Bootstrap Helpers
+  // ========================================================================
+
+  function loadString(key, fallback) {
+    try {
+      const val = window.localStorage.getItem(key);
+      return val != null ? val : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function saveString(key, value) {
+    try {
+      if (value) window.localStorage.setItem(key, value);
+      else window.localStorage.removeItem(key);
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+
+  function loadJson(key, fallback) {
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      return parsed != null ? parsed : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function saveJson(key, value) {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function loadOrCreateReviewerId() {
+    let id = loadString(STORAGE_KEYS.reviewerId, "");
+    if (!id) {
+      id =
+        "rev-" +
+        Date.now().toString(36) +
+        "-" +
+        Math.random().toString(36).slice(2, 8);
+      saveString(STORAGE_KEYS.reviewerId, id);
+    }
+    return id;
+  }
+
+  function loadBasePrompts() {
+    const custom = loadJson(STORAGE_KEYS.customLibrary, null);
+    if (Array.isArray(custom) && custom.length > 0) {
+      return custom;
+    }
+    return Array.isArray(window.DEFAULT_PROMPTS) ? window.DEFAULT_PROMPTS : [];
+  }
+
+  function resolveInitialSyncUrl() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const fromQuery = (params.get("sync") || "").trim();
+      if (fromQuery && isValidHttpUrl(fromQuery)) {
+        saveString(STORAGE_KEYS.syncUrl, fromQuery);
+        return fromQuery;
+      }
+    } catch {
+      // Ignore URL parse issues
+    }
+    const stored = loadString(STORAGE_KEYS.syncUrl, "").trim();
+    if (stored && isValidHttpUrl(stored)) return stored;
+    const fromConfig = String(CONFIG.syncUrl || "").trim();
+    if (fromConfig && isValidHttpUrl(fromConfig)) return fromConfig;
+    return "";
+  }
+
+  function isValidHttpUrl(str) {
+    try {
+      const u = new URL(str);
+      return u.protocol === "https:" || u.protocol === "http:";
+    } catch {
+      return false;
+    }
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function showToast(message) {
+    const region = document.getElementById("toast-region");
+    if (!region) return;
+    const el = document.createElement("div");
+    el.className = "toast";
+    el.textContent = message;
+    region.appendChild(el);
+    window.setTimeout(() => {
+      el.style.opacity = "0";
+      el.style.transition = "opacity 220ms ease";
+      window.setTimeout(() => el.remove(), 240);
+    }, 2600);
+  }
+
+  // ========================================================================
+  // Merged Data Selectors (Zero Double-Counting)
+  // ========================================================================
+
+  function getAllPrompts() {
+    const byId = new Map();
+    const list = [];
+
+    for (const p of state.basePrompts) {
+      if (!byId.has(p.id)) {
+        byId.set(p.id, p);
+        list.push(p);
+      }
+    }
+
+    const remoteCustom =
+      (state.remoteState && Array.isArray(state.remoteState.customPrompts)
+        ? state.remoteState.customPrompts
+        : []) || [];
+
+    for (const p of remoteCustom) {
+      if (!byId.has(p.id)) {
+        byId.set(p.id, p);
+        list.push(p);
+      }
+    }
+
+    for (const p of state.localPrompts) {
+      if (!byId.has(p.id)) {
+        byId.set(p.id, p);
+        list.push(p);
+      }
+    }
+
+    return list;
+  }
+
+  function getPromptStats(promptId) {
+    const myRec = state.myVotes[promptId] || { vote: null, tags: [], note: "" };
+    const remoteVote =
+      state.remoteState && state.remoteState.votes
+        ? state.remoteState.votes[promptId]
+        : null;
+    const syncedMine =
+      state.remoteState && state.remoteState.myVotes
+        ? state.remoteState.myVotes[promptId]
+        : null;
+
+    const serverUp = remoteVote ? Number(remoteVote.up) || 0 : 0;
+    const serverDown = remoteVote ? Number(remoteVote.down) || 0 : 0;
+    const syncedVote = syncedMine ? syncedMine.vote : null;
+
+    const othersUp = Math.max(0, serverUp - (syncedVote === "up" ? 1 : 0));
+    const othersDown = Math.max(0, serverDown - (syncedVote === "down" ? 1 : 0));
+
+    const up = othersUp + (myRec.vote === "up" ? 1 : 0);
+    const down = othersDown + (myRec.vote === "down" ? 1 : 0);
+    const net = up - down;
+    const total = up + down;
+
+    // Build deduplicated team notes list (other reviewers from server + my current local note)
+    const remoteNotes = remoteVote && Array.isArray(remoteVote.notes) ? remoteVote.notes : [];
+    const notes = remoteNotes.filter((n) => n.reviewerId !== state.reviewerId);
+
+    if (myRec.note || (Array.isArray(myRec.tags) && myRec.tags.length > 0)) {
+      notes.unshift({
+        reviewerId: state.reviewerId,
+        reviewerName: state.reviewerName || "You",
+        vote: myRec.vote,
+        tags: myRec.tags || [],
+        note: myRec.note || "",
+        updatedAt: myRec.updatedAt || new Date().toISOString(),
+        isMine: true,
+      });
+    }
+
+    return {
+      up,
+      down,
+      net,
+      total,
+      myVote: myRec.vote || null,
+      myTags: Array.isArray(myRec.tags) ? myRec.tags : [],
+      myNote: myRec.note || "",
+      notes,
+    };
+  }
+
+  // ========================================================================
+  // Google Sheet Sync
+  // ========================================================================
+
+  async function fetchRemoteState(quiet) {
+    if (!state.syncUrl) {
+      state.syncStatus = "local";
+      updateSyncUI();
+      return false;
+    }
+
+    state.syncStatus = "syncing";
+    updateSyncUI();
+
+    try {
+      const sep = state.syncUrl.includes("?") ? "&" : "?";
+      const url = `${state.syncUrl}${sep}reviewerId=${encodeURIComponent(state.reviewerId)}&t=${Date.now()}`;
+      const res = await fetch(url, { method: "GET" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!data || data.ok === false) {
+        throw new Error((data && data.error) || "Invalid response from Google Sheet");
+      }
+
+      applyRemoteState(data);
+      state.syncStatus = "synced";
+      updateSyncUI();
+      renderAll();
+      if (!quiet) showToast("Synced latest team votes");
+      return true;
+    } catch (err) {
+      console.error("Sheet sync GET failed:", err);
+      state.syncStatus = "error";
+      updateSyncUI();
+      if (!quiet) {
+        showToast("Could not reach Google Sheet — working locally");
+      }
+      return false;
+    }
+  }
+
+  function applyRemoteState(data) {
+    state.remoteState = {
+      votes: data.votes || {},
+      myVotes: data.myVotes || {},
+      customPrompts: Array.isArray(data.customPrompts) ? data.customPrompts : [],
+      reviewerCount: Number(data.reviewerCount) || 0,
+      serverTime: data.serverTime || "",
+    };
+
+    // Hydrate any votes this reviewer previously submitted on this browser if local was cleared
+    const serverMine = state.remoteState.myVotes;
+    let changed = false;
+    for (const [promptId, rec] of Object.entries(serverMine)) {
+      if (!state.myVotes[promptId] && (rec.vote || rec.note || (rec.tags && rec.tags.length))) {
+        state.myVotes[promptId] = {
+          vote: rec.vote || null,
+          tags: Array.isArray(rec.tags) ? rec.tags : [],
+          note: rec.note || "",
+          updatedAt: rec.updatedAt || "",
+        };
+        changed = true;
+      }
+    }
+    if (changed) saveJson(STORAGE_KEYS.myVotes, state.myVotes);
+
+    // Prune local prompts that have already landed on the server
+    const remoteIds = new Set(state.remoteState.customPrompts.map((p) => p.id));
+    if (state.localPrompts.some((p) => remoteIds.has(p.id))) {
+      state.localPrompts = state.localPrompts.filter((p) => !remoteIds.has(p.id));
+      saveJson(STORAGE_KEYS.localPrompts, state.localPrompts);
+    }
+  }
+
+  async function postToSheet(payload) {
+    if (!state.syncUrl) return;
+    try {
+      // Use text/plain so the browser sends a CORS simple request (no preflight OPTIONS)
+      const res = await fetch(state.syncUrl, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data && data.ok !== false) {
+        applyRemoteState(data);
+        state.syncStatus = "synced";
+        updateSyncUI();
+        renderAll();
+      }
+    } catch (err) {
+      console.error("Sheet sync POST failed:", err);
+      state.syncStatus = "error";
+      updateSyncUI();
+      showToast("Saved locally — Sheet sync will retry");
+    }
+  }
+
+  function startPolling() {
+    if (state.pollTimer) window.clearInterval(state.pollTimer);
+    if (!state.syncUrl) return;
+    const ms = Number(CONFIG.pollIntervalMs) || 30000;
+    state.pollTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void fetchRemoteState(true);
+      }
+    }, ms);
+  }
+
+  // ========================================================================
+  // Actions: Voting, Notes, Adding Prompts
+  // ========================================================================
+
+  function handleVote(promptId, direction) {
+    const existing = state.myVotes[promptId] || {
+      vote: null,
+      tags: [],
+      note: "",
+      updatedAt: "",
+    };
+    const nextVote = existing.vote === direction ? null : direction;
+
+    const updated = {
+      vote: nextVote,
+      tags: existing.tags || [],
+      note: existing.note || "",
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (!updated.vote && updated.tags.length === 0 && !updated.note) {
+      delete state.myVotes[promptId];
+    } else {
+      state.myVotes[promptId] = updated;
+    }
+
+    saveJson(STORAGE_KEYS.myVotes, state.myVotes);
+    renderAll();
+
+    if (nextVote === "down") {
+      // Gently open the notes drawer on downvote so reviewers can optionally pick a reason tag
+      state.openDrawers.add(promptId);
+      renderAll();
+    }
+
+    if (state.syncUrl) {
+      void postToSheet({
+        type: "vote",
+        promptId,
+        reviewerId: state.reviewerId,
+        reviewerName: state.reviewerName || "Teammate",
+        vote: updated.vote || "",
+        tags: updated.tags,
+        note: updated.note,
+      });
+    }
+  }
+
+  function handleToggleReasonTag(promptId, tagId) {
+    const existing = state.myVotes[promptId] || {
+      vote: null,
+      tags: [],
+      note: "",
+      updatedAt: "",
+    };
+    const tags = new Set(Array.isArray(existing.tags) ? existing.tags : []);
+    if (tags.has(tagId)) tags.delete(tagId);
+    else tags.add(tagId);
+
+    const updated = {
+      vote: existing.vote || null,
+      tags: Array.from(tags),
+      note: existing.note || "",
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (!updated.vote && updated.tags.length === 0 && !updated.note) {
+      delete state.myVotes[promptId];
+    } else {
+      state.myVotes[promptId] = updated;
+    }
+
+    saveJson(STORAGE_KEYS.myVotes, state.myVotes);
+    renderAll();
+
+    if (state.syncUrl) {
+      void postToSheet({
+        type: "vote",
+        promptId,
+        reviewerId: state.reviewerId,
+        reviewerName: state.reviewerName || "Teammate",
+        vote: updated.vote || "",
+        tags: updated.tags,
+        note: updated.note,
+      });
+    }
+  }
+
+  function handleSaveNote(promptId, noteText) {
+    const cleanNote = String(noteText || "").trim().slice(0, 800);
+    const existing = state.myVotes[promptId] || {
+      vote: null,
+      tags: [],
+      note: "",
+      updatedAt: "",
+    };
+
+    const updated = {
+      vote: existing.vote || null,
+      tags: existing.tags || [],
+      note: cleanNote,
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (!updated.vote && updated.tags.length === 0 && !updated.note) {
+      delete state.myVotes[promptId];
+    } else {
+      state.myVotes[promptId] = updated;
+    }
+
+    saveJson(STORAGE_KEYS.myVotes, state.myVotes);
+    renderAll();
+    showToast(cleanNote ? "Editorial note saved" : "Note cleared");
+
+    if (state.syncUrl) {
+      void postToSheet({
+        type: "vote",
+        promptId,
+        reviewerId: state.reviewerId,
+        reviewerName: state.reviewerName || "Teammate",
+        vote: updated.vote || "",
+        tags: updated.tags,
+        note: updated.note,
+      });
+    }
+  }
+
+  function handleAddPrompt(e) {
+    e.preventDefault();
+    const questionEl = document.getElementById("new-question");
+    const hintEl = document.getElementById("new-hint");
+    const categoryEl = document.getElementById("new-category");
+    const bookTypeEl = document.getElementById("new-book-type");
+    const authorEl = document.getElementById("new-author");
+
+    const question = questionEl.value.trim();
+    const hint = hintEl.value.trim();
+    const category = categoryEl.value || "custom";
+    const bookType = bookTypeEl.value || "core";
+    const authorName = authorEl.value.trim() || state.reviewerName || "Teammate";
+
+    if (!question) {
+      questionEl.focus();
+      return;
+    }
+
+    if (authorEl.value.trim() && authorEl.value.trim() !== state.reviewerName) {
+      state.reviewerName = authorEl.value.trim();
+      saveString(STORAGE_KEYS.reviewerName, state.reviewerName);
+      updateReviewerUI();
+    }
+
+    const id =
+      "team-" +
+      Date.now().toString(36) +
+      "-" +
+      Math.random().toString(36).slice(2, 6);
+
+    const newPrompt = {
+      id,
+      source: "team",
+      category,
+      bookType,
+      question,
+      hint,
+      authorName,
+      createdAt: new Date().toISOString(),
+    };
+
+    state.localPrompts.unshift(newPrompt);
+    saveJson(STORAGE_KEYS.localPrompts, state.localPrompts);
+
+    // Automatically upvote your own suggestion
+    state.myVotes[id] = {
+      vote: "up",
+      tags: [],
+      note: "",
+      updatedAt: newPrompt.createdAt,
+    };
+    saveJson(STORAGE_KEYS.myVotes, state.myVotes);
+
+    questionEl.value = "";
+    hintEl.value = "";
+    document.getElementById("question-char-count").textContent = "0";
+    closeModal("add-modal");
+
+    // Switch to Team Suggestions or keep All so user immediately sees it
+    if (state.view === "core" || state.view === "archetype") {
+      state.view = "team";
+    }
+    state.category = "all";
+    state.bookType = "all";
+    state.search = "";
+    document.getElementById("search-input").value = "";
+    document.getElementById("book-type-filter").value = "all";
+    if (state.sort === "default") {
+      state.sort = "newest";
+      document.getElementById("sort-select").value = "newest";
+    }
+
+    renderAll();
+    showToast("Prompt added to the board");
+
+    if (state.syncUrl) {
+      void postToSheet({
+        type: "add_prompt",
+        id: newPrompt.id,
+        category: newPrompt.category,
+        bookType: newPrompt.bookType,
+        question: newPrompt.question,
+        hint: newPrompt.hint,
+        authorName: newPrompt.authorName,
+        reviewerId: state.reviewerId,
+      });
+    }
+  }
+
+  // ========================================================================
+  // Filtering & Sorting
+  // ========================================================================
+
+  function getFilteredPrompts() {
+    const all = getAllPrompts();
+    const query = state.search.trim().toLowerCase();
+
+    const filtered = all.filter((p) => {
+      const stats = getPromptStats(p.id);
+
+      if (state.view === "core" && p.source !== "core") return false;
+      if (state.view === "archetype" && p.source !== "archetype") return false;
+      if (state.view === "team" && p.source !== "team") return false;
+      if (state.view === "top" && stats.net <= 0) return false;
+
+      if (state.category !== "all" && p.category !== state.category) return false;
+      if (state.bookType !== "all" && p.bookType !== state.bookType) return false;
+
+      if (query) {
+        const hay = [
+          p.question,
+          p.hint,
+          p.authorName,
+          CATEGORY_MAP.get(p.category) || "",
+          BOOK_TYPE_MAP.get(p.bookType) || "",
+          ...stats.notes.map((n) => `${n.reviewerName} ${n.note}`),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+
+      return true;
+    });
+
+    const sortMode = state.view === "top" && state.sort === "default" ? "top" : state.sort;
+
+    if (sortMode === "top") {
+      filtered.sort((a, b) => {
+        const sa = getPromptStats(a.id);
+        const sb = getPromptStats(b.id);
+        if (sb.net !== sa.net) return sb.net - sa.net;
+        return sb.up - sa.up;
+      });
+    } else if (sortMode === "most-voted") {
+      filtered.sort((a, b) => {
+        const sa = getPromptStats(a.id);
+        const sb = getPromptStats(b.id);
+        if (sb.total !== sa.total) return sb.total - sa.total;
+        return sb.net - sa.net;
+      });
+    } else if (sortMode === "needs-work") {
+      filtered.sort((a, b) => {
+        const sa = getPromptStats(a.id);
+        const sb = getPromptStats(b.id);
+        if (sb.down !== sa.down) return sb.down - sa.down;
+        return sa.net - sb.net;
+      });
+    } else if (sortMode === "unreviewed") {
+      filtered.sort((a, b) => {
+        const ma = state.myVotes[a.id]?.vote ? 1 : 0;
+        const mb = state.myVotes[b.id]?.vote ? 1 : 0;
+        return ma - mb;
+      });
+    } else if (sortMode === "newest") {
+      filtered.sort((a, b) => {
+        const ta = a.createdAt ? Date.parse(a.createdAt) : 0;
+        const tb = b.createdAt ? Date.parse(b.createdAt) : 0;
+        return tb - ta;
+      });
+    }
+
+    return filtered;
+  }
+
+  // ========================================================================
+  // Rendering
+  // ========================================================================
+
+  function updateReviewerUI() {
+    const label = document.getElementById("reviewer-name-label");
+    if (label) {
+      label.textContent = state.reviewerName ? state.reviewerName : "Set name";
+    }
+    const authorInput = document.getElementById("new-author");
+    if (authorInput && !authorInput.value && state.reviewerName) {
+      authorInput.value = state.reviewerName;
+    }
+  }
+
+  function updateSyncUI() {
+    const btn = document.getElementById("sync-status-btn");
+    const label = document.getElementById("sync-status-label");
+    const refreshBtn = document.getElementById("refresh-sync-btn");
+    const connectedBanner = document.getElementById("sync-connected-banner");
+    const shareSection = document.getElementById("share-link-section");
+    const shareInput = document.getElementById("share-sync-link");
+    const disconnectBtn = document.getElementById("disconnect-sync-btn");
+
+    btn.classList.remove("is-synced", "is-error");
+
+    if (!state.syncUrl) {
+      label.textContent = "Local mode";
+      refreshBtn.hidden = true;
+      connectedBanner.hidden = true;
+      shareSection.hidden = true;
+      disconnectBtn.hidden = true;
+      return;
+    }
+
+    refreshBtn.hidden = false;
+    disconnectBtn.hidden = false;
+    shareSection.hidden = false;
+
+    const baseUrl = window.location.origin + window.location.pathname;
+    shareInput.value = `${baseUrl}?sync=${encodeURIComponent(state.syncUrl)}`;
+
+    if (state.syncStatus === "synced") {
+      btn.classList.add("is-synced");
+      const count = state.remoteState ? state.remoteState.reviewerCount : 0;
+      label.textContent = count > 1 ? `Synced · ${count} reviewers` : "Synced · Sheet";
+      connectedBanner.hidden = false;
+    } else if (state.syncStatus === "syncing") {
+      label.textContent = "Syncing…";
+      connectedBanner.hidden = true;
+    } else {
+      btn.classList.add("is-error");
+      label.textContent = "Sync error";
+      connectedBanner.hidden = true;
+    }
+  }
+
+  function renderCategoryPills() {
+    const container = document.getElementById("category-pills");
+    if (!container) return;
+
+    const pills = [{ id: "all", label: "All categories" }, ...CATEGORIES];
+    container.innerHTML = pills
+      .map((cat) => {
+        const active = state.category === cat.id;
+        const dot =
+          cat.id !== "all"
+            ? `<span class="cat-dot cat-dot--${escapeHtml(cat.id)}" aria-hidden="true"></span>`
+            : "";
+        return `
+          <button
+            type="button"
+            class="cat-pill ${active ? "is-active" : ""}"
+            data-category="${escapeHtml(cat.id)}"
+            aria-pressed="${active ? "true" : "false"}"
+          >
+            ${dot}
+            <span>${escapeHtml(cat.label)}</span>
+          </button>
+        `;
+      })
+      .join("");
+  }
+
+  function renderStatsAndCounts() {
+    const all = getAllPrompts();
+    let reviewed = 0;
+    let totalUp = 0;
+    let totalDown = 0;
+    let coreCount = 0;
+    let archCount = 0;
+    let teamCount = 0;
+    let topCount = 0;
+
+    for (const p of all) {
+      const s = getPromptStats(p.id);
+      if (s.myVote) reviewed += 1;
+      totalUp += s.up;
+      totalDown += s.down;
+      if (p.source === "core") coreCount += 1;
+      else if (p.source === "archetype") archCount += 1;
+      else if (p.source === "team") teamCount += 1;
+      if (s.net > 0) topCount += 1;
+    }
+
+    const total = all.length;
+    const pct = total > 0 ? Math.round((reviewed / total) * 100) : 0;
+
+    document.getElementById("stat-reviewed").textContent = String(reviewed);
+    document.getElementById("stat-total").textContent = String(total);
+    document.getElementById("stat-up").textContent = String(totalUp);
+    document.getElementById("stat-down").textContent = String(totalDown);
+    document.getElementById("stat-team").textContent = String(teamCount);
+
+    document.getElementById("progress-bar-fill").style.width = `${pct}%`;
+    document.getElementById("progress-bar").setAttribute("aria-valuenow", String(pct));
+
+    document.getElementById("count-all").textContent = String(total);
+    document.getElementById("count-core").textContent = String(coreCount);
+    document.getElementById("count-archetype").textContent = String(archCount);
+    document.getElementById("count-team").textContent = String(teamCount);
+    document.getElementById("count-top").textContent = String(topCount);
+
+    document.querySelectorAll(".view-tab").forEach((tab) => {
+      const isActive = tab.dataset.view === state.view;
+      tab.classList.toggle("is-active", isActive);
+      tab.setAttribute("aria-selected", isActive ? "true" : "false");
+    });
+  }
+
+  function renderPromptList() {
+    const container = document.getElementById("prompt-list");
+    const countLabel = document.getElementById("results-count-label");
+    const clearBtn = document.getElementById("clear-filters-btn");
+
+    const filtered = getFilteredPrompts();
+    const hasFilters =
+      state.view !== "all" ||
+      state.category !== "all" ||
+      state.bookType !== "all" ||
+      state.search.trim() !== "";
+
+    clearBtn.hidden = !hasFilters;
+    countLabel.textContent =
+      filtered.length === 1
+        ? "Showing 1 prompt"
+        : `Showing ${filtered.length} prompts`;
+
+    if (filtered.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <h3>No prompts match your current view</h3>
+          <p>
+            ${
+              state.view === "team"
+                ? "No new prompts have been suggested yet. Be the first to add one!"
+                : state.view === "top"
+                  ? "Upvote a few favorite prompts to see the top-voted shortlist here."
+                  : "Try clearing a filter or searching for a different keyword."
+            }
+          </p>
+          <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+            ${
+              hasFilters
+                ? `<button type="button" class="btn btn-secondary" data-action="reset-filters">Show all prompts</button>`
+                : ""
+            }
+            <button type="button" class="btn btn-primary" data-action="open-add">Suggest a prompt</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = filtered
+      .map((p) => {
+        const stats = getPromptStats(p.id);
+        const catLabel = CATEGORY_MAP.get(p.category) || "General";
+        const bookLabel = BOOK_TYPE_MAP.get(p.bookType) || "Core Library";
+        const isDrawerOpen = state.openDrawers.has(p.id);
+
+        const cardVoteClass =
+          stats.myVote === "up"
+            ? "is-voted-up"
+            : stats.myVote === "down"
+              ? "is-voted-down"
+              : "";
+
+        const scoreClass =
+          stats.net > 0 ? "is-positive" : stats.net < 0 ? "is-negative" : "";
+        const scoreDisplay = stats.net > 0 ? `+${stats.net}` : String(stats.net);
+
+        const sourceBadge =
+          p.source === "team"
+            ? `<span class="badge badge--team">Suggested by ${escapeHtml(p.authorName || "Teammate")}</span>`
+            : p.source === "archetype"
+              ? `<span class="badge badge--source">${escapeHtml(bookLabel)}</span>`
+              : `<span class="badge badge--source">Core library</span>`;
+
+        const tagOptions =
+          stats.myVote === "down"
+            ? REASON_TAGS.down
+            : stats.myVote === "up"
+              ? REASON_TAGS.up
+              : [...REASON_TAGS.up, ...REASON_TAGS.down];
+
+        const noteCount = stats.notes.length;
+        const noteBtnLabel =
+          noteCount > 0
+            ? `${noteCount} ${noteCount === 1 ? "note" : "notes"} / rewrite`
+            : "Add note or rewrite";
+
+        return `
+          <article class="prompt-card ${cardVoteClass}" data-prompt-id="${escapeHtml(p.id)}">
+            <div class="prompt-card-main">
+              <div class="vote-rail" role="group" aria-label="Vote on this prompt">
+                <button
+                  type="button"
+                  class="vote-btn vote-btn--up ${stats.myVote === "up" ? "is-active" : ""}"
+                  data-action="vote"
+                  data-vote="up"
+                  data-id="${escapeHtml(p.id)}"
+                  aria-pressed="${stats.myVote === "up" ? "true" : "false"}"
+                  title="Upvote — keep this prompt"
+                >
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="${stats.myVote === "up" ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M7 10v12" />
+                    <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2h0a3.13 3.13 0 0 1 3 3.88Z" />
+                  </svg>
+                </button>
+
+                <span class="vote-score ${scoreClass}" title="${stats.up} upvotes, ${stats.down} flags">
+                  ${escapeHtml(scoreDisplay)}
+                </span>
+
+                <button
+                  type="button"
+                  class="vote-btn vote-btn--down ${stats.myVote === "down" ? "is-active" : ""}"
+                  data-action="vote"
+                  data-vote="down"
+                  data-id="${escapeHtml(p.id)}"
+                  aria-pressed="${stats.myVote === "down" ? "true" : "false"}"
+                  title="Flag — cut or rewrite this prompt"
+                >
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="${stats.myVote === "down" ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M17 14V2" />
+                    <path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22h0a3.13 3.13 0 0 1-3-3.88Z" />
+                  </svg>
+                </button>
+
+                ${
+                  stats.total > 0
+                    ? `<span class="vote-breakdown">${stats.up}↑ ${stats.down}↓</span>`
+                    : ""
+                }
+              </div>
+
+              <div class="prompt-body">
+                <div class="prompt-badges">
+                  <span class="badge badge--cat-${escapeHtml(p.category)}">${escapeHtml(catLabel)}</span>
+                  ${sourceBadge}
+                </div>
+
+                <h2 class="prompt-question">${escapeHtml(p.question)}</h2>
+                ${p.hint ? `<p class="prompt-hint">${escapeHtml(p.hint)}</p>` : ""}
+
+                <div class="prompt-footer">
+                  <div class="prompt-footer-left">
+                    <button
+                      type="button"
+                      class="inline-action ${noteCount > 0 ? "has-content" : ""}"
+                      data-action="toggle-drawer"
+                      data-id="${escapeHtml(p.id)}"
+                      aria-expanded="${isDrawerOpen ? "true" : "false"}"
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                      </svg>
+                      <span>${escapeHtml(noteBtnLabel)}</span>
+                    </button>
+                  </div>
+                  <span class="prompt-id-tag">${escapeHtml(p.id)}</span>
+                </div>
+
+                <div class="note-drawer" ${isDrawerOpen ? "" : "hidden"}>
+                  <div>
+                    <p class="drawer-label">Quick feedback tags</p>
+                    <div class="tag-picker">
+                      ${tagOptions
+                        .map((opt) => {
+                          const selected = stats.myTags.includes(opt.id);
+                          return `
+                            <button
+                              type="button"
+                              class="reason-chip ${selected ? "is-selected" : ""}"
+                              data-action="toggle-tag"
+                              data-id="${escapeHtml(p.id)}"
+                              data-tag="${escapeHtml(opt.id)}"
+                              aria-pressed="${selected ? "true" : "false"}"
+                            >
+                              ${escapeHtml(opt.label)}
+                            </button>
+                          `;
+                        })
+                        .join("")}
+                    </div>
+                  </div>
+
+                  <div>
+                    <p class="drawer-label">Your note or suggested rewrite</p>
+                    <div class="note-form-row">
+                      <textarea
+                        class="textarea-input"
+                        rows="2"
+                        maxlength="800"
+                        data-note-input="${escapeHtml(p.id)}"
+                        placeholder="Suggest tighter wording, a follow-up question, or explain why to keep/cut..."
+                      >${escapeHtml(stats.myNote)}</textarea>
+                      <button
+                        type="button"
+                        class="btn btn-primary btn-sm"
+                        data-action="save-note"
+                        data-id="${escapeHtml(p.id)}"
+                      >
+                        Save note
+                      </button>
+                    </div>
+                  </div>
+
+                  ${
+                    stats.notes.length > 0
+                      ? `
+                        <div class="team-notes-list">
+                          <p class="drawer-label" style="margin-bottom: 2px;">Team feedback (${stats.notes.length})</p>
+                          ${stats.notes
+                            .map((n) => {
+                              const voteBadge =
+                                n.vote === "up"
+                                  ? `<span class="team-note-vote-up">Upvoted</span>`
+                                  : n.vote === "down"
+                                    ? `<span class="team-note-vote-down">Flagged</span>`
+                                    : "";
+                              const tagsHtml =
+                                n.tags && n.tags.length > 0
+                                  ? `<div class="team-note-tags">${n.tags
+                                      .map(
+                                        (t) =>
+                                          `<span class="mini-tag">${escapeHtml(TAG_LABEL_MAP.get(t) || t)}</span>`
+                                      )
+                                      .join("")}</div>`
+                                  : "";
+                              return `
+                                <div class="team-note-item">
+                                  <div class="team-note-head">
+                                    <span class="team-note-author">${escapeHtml(n.reviewerName || "Teammate")}${n.isMine ? " (you)" : ""}</span>
+                                    ${voteBadge}
+                                  </div>
+                                  ${tagsHtml}
+                                  ${n.note ? `<p class="team-note-text">${escapeHtml(n.note)}</p>` : ""}
+                                </div>
+                              `;
+                            })
+                            .join("")}
+                        </div>
+                      `
+                      : ""
+                  }
+                </div>
+              </div>
+            </div>
+          </article>
+        `;
+      })
+      .join("");
+  }
+
+  function renderAll() {
+    renderStatsAndCounts();
+    renderCategoryPills();
+    renderPromptList();
+  }
+
+  // ========================================================================
+  // Export, Digest & Local Preview Import
+  // ========================================================================
+
+  function buildExportRows() {
+    return getAllPrompts().map((p) => {
+      const s = getPromptStats(p.id);
+      const allTags = Array.from(
+        new Set(s.notes.flatMap((n) => n.tags || []).map((t) => TAG_LABEL_MAP.get(t) || t))
+      );
+      const notesSummary = s.notes
+        .filter((n) => n.note)
+        .map((n) => `${n.reviewerName}: ${n.note}`)
+        .join(" | ");
+
+      return {
+        id: p.id,
+        source: p.source,
+        bookType: BOOK_TYPE_MAP.get(p.bookType) || p.bookType,
+        category: CATEGORY_MAP.get(p.category) || p.category,
+        question: p.question,
+        hint: p.hint || "",
+        author: p.authorName || "Default app library",
+        upvotes: s.up,
+        flags: s.down,
+        netScore: s.net,
+        myVote: s.myVote || "",
+        tags: allTags.join("; "),
+        notes: notesSummary,
+      };
+    });
+  }
+
+  function buildDigestText() {
+    const rows = buildExportRows();
+    const reviewer = state.reviewerName ? ` (${state.reviewerName})` : "";
+    const top = rows
+      .filter((r) => r.netScore > 0)
+      .sort((a, b) => b.netScore - a.netScore)
+      .slice(0, 12);
+    const flagged = rows
+      .filter((r) => r.flags > 0)
+      .sort((a, b) => b.flags - a.flags);
+    const suggested = rows.filter((r) => r.source === "team");
+
+    const lines = [
+      `Living Legacies — Prompt Library Editorial Summary${reviewer}`,
+      `Generated: ${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`,
+      "",
+      `TOP VOTED PROMPTS (${top.length}):`,
+      ...(top.length
+        ? top.map((r) => `- [+${r.netScore}] (${r.category}) ${r.question}`)
+        : ["- None upvoted yet"]),
+      "",
+      `FLAGGED / NEEDS REWRITE (${flagged.length}):`,
+      ...(flagged.length
+        ? flagged.map(
+            (r) =>
+              `- [${r.flags} flag${r.flags === 1 ? "" : "s"}] ${r.question}${
+                r.tags ? ` — Tags: ${r.tags}` : ""
+              }${r.notes ? ` — Notes: ${r.notes}` : ""}`
+          )
+        : ["- None flagged yet"]),
+      "",
+      `NEW TEAM SUGGESTIONS (${suggested.length}):`,
+      ...(suggested.length
+        ? suggested.map(
+            (r) =>
+              `- (${r.category} · ${r.bookType}) "${r.question}"${
+                r.hint ? ` [Hint: ${r.hint}]` : ""
+              } — by ${r.author}`
+          )
+        : ["- No new prompts suggested yet"]),
+    ];
+
+    return lines.join("\n");
+  }
+
+  function csvCell(val) {
+    const str = String(val == null ? "" : val);
+    if (/[",\n\r]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  }
+
+  function downloadFile(filename, content, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function handleDownloadCsv() {
+    const rows = buildExportRows();
+    const headers = [
+      "ID",
+      "Source",
+      "Book Type",
+      "Category",
+      "Question",
+      "Hint",
+      "Author",
+      "Upvotes",
+      "Flags",
+      "Net Score",
+      "My Vote",
+      "Tags",
+      "Notes & Rewrites",
+    ];
+    const csvLines = [
+      headers.map(csvCell).join(","),
+      ...rows.map((r) =>
+        [
+          r.id,
+          r.source,
+          r.bookType,
+          r.category,
+          r.question,
+          r.hint,
+          r.author,
+          r.upvotes,
+          r.flags,
+          r.netScore,
+          r.myVote,
+          r.tags,
+          r.notes,
+        ]
+          .map(csvCell)
+          .join(",")
+      ),
+    ];
+
+    const dateTag = new Date().toISOString().slice(0, 10);
+    downloadFile(
+      `living-legacies-prompt-review-${dateTag}.csv`,
+      csvLines.join("\r\n"),
+      "text/csv;charset=utf-8;"
+    );
+    showToast("CSV downloaded");
+  }
+
+  function handleDownloadJson() {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      reviewerName: state.reviewerName || null,
+      syncMode: state.syncUrl ? "google-sheet" : "local",
+      prompts: buildExportRows(),
+    };
+    const dateTag = new Date().toISOString().slice(0, 10);
+    downloadFile(
+      `living-legacies-prompt-review-${dateTag}.json`,
+      JSON.stringify(payload, null, 2),
+      "application/json;charset=utf-8;"
+    );
+    showToast("JSON snapshot downloaded");
+  }
+
+  async function handleImportJson(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const rawList = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed.prompts)
+          ? parsed.prompts
+          : null;
+
+      if (!rawList || rawList.length === 0) {
+        showToast("JSON must be an array of prompts with a 'question' field");
+        return;
+      }
+
+      const normalized = rawList
+        .map((item, idx) => ({
+          id: String(item.id || `imported-${idx + 1}`),
+          source: item.source === "archetype" ? "archetype" : "core",
+          bookType: BOOK_TYPE_MAP.has(item.bookType) ? item.bookType : "core",
+          category: CATEGORY_MAP.has(item.category) ? item.category : "custom",
+          question: String(item.question || "").trim(),
+          hint: String(item.hint || "").trim(),
+        }))
+        .filter((p) => p.question.length > 0);
+
+      if (normalized.length === 0) {
+        showToast("No valid prompts found in file");
+        return;
+      }
+
+      state.basePrompts = normalized;
+      saveJson(STORAGE_KEYS.customLibrary, normalized);
+      renderAll();
+      closeModal("export-modal");
+      showToast(`Loaded ${normalized.length} prompts for local preview`);
+    } catch {
+      showToast("Could not parse JSON file");
+    }
+  }
+
+  // ========================================================================
+  // Modals & Event Wiring
+  // ========================================================================
+
+  function openModal(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.hidden = false;
+    document.body.style.overflow = "hidden";
+
+    if (id === "export-modal") {
+      document.getElementById("digest-preview").textContent = buildDigestText();
+    } else if (id === "sync-modal") {
+      document.getElementById("sync-url-input").value = state.syncUrl || "";
+      updateSyncUI();
+    } else if (id === "reviewer-modal") {
+      const input = document.getElementById("reviewer-name-input");
+      input.value = state.reviewerName || "";
+      window.setTimeout(() => input.focus(), 40);
+    } else if (id === "add-modal") {
+      const authorInput = document.getElementById("new-author");
+      if (!authorInput.value && state.reviewerName) {
+        authorInput.value = state.reviewerName;
+      }
+      window.setTimeout(() => document.getElementById("new-question").focus(), 40);
+    }
+  }
+
+  function closeModal(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.hidden = true;
+    const anyOpen = Array.from(document.querySelectorAll(".modal-backdrop")).some(
+      (m) => !m.hidden
+    );
+    if (!anyOpen) document.body.style.overflow = "";
+  }
+
+  function populateSelects() {
+    const bookFilter = document.getElementById("book-type-filter");
+    const newBookType = document.getElementById("new-book-type");
+    const newCategory = document.getElementById("new-category");
+
+    bookFilter.innerHTML =
+      `<option value="all">All book types</option>` +
+      BOOK_TYPES.map(
+        (b) => `<option value="${escapeHtml(b.id)}">${escapeHtml(b.label)}</option>`
+      ).join("");
+
+    newBookType.innerHTML = BOOK_TYPES.map(
+      (b) => `<option value="${escapeHtml(b.id)}">${escapeHtml(b.label)}</option>`
+    ).join("");
+
+    newCategory.innerHTML = CATEGORIES.map(
+      (c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`
+    ).join("");
+  }
+
+  function resetFilters() {
+    state.view = "all";
+    state.category = "all";
+    state.bookType = "all";
+    state.search = "";
+    document.getElementById("search-input").value = "";
+    document.getElementById("book-type-filter").value = "all";
+    renderAll();
+  }
+
+  function bindEvents() {
+    // Header buttons
+    document
+      .getElementById("open-add-btn")
+      .addEventListener("click", () => openModal("add-modal"));
+    document
+      .getElementById("open-export-btn")
+      .addEventListener("click", () => openModal("export-modal"));
+    document
+      .getElementById("reviewer-btn")
+      .addEventListener("click", () => openModal("reviewer-modal"));
+    document
+      .getElementById("sync-status-btn")
+      .addEventListener("click", () => openModal("sync-modal"));
+    document
+      .getElementById("refresh-sync-btn")
+      .addEventListener("click", () => void fetchRemoteState(false));
+
+    // View tabs
+    document.querySelectorAll(".view-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        state.view = tab.dataset.view || "all";
+        renderAll();
+      });
+    });
+
+    // Category pills (delegated)
+    document.getElementById("category-pills").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-category]");
+      if (!btn) return;
+      state.category = btn.dataset.category || "all";
+      renderAll();
+    });
+
+    // Search, book type, sort
+    document.getElementById("search-input").addEventListener("input", (e) => {
+      state.search = e.target.value;
+      renderPromptList();
+    });
+
+    document.getElementById("book-type-filter").addEventListener("change", (e) => {
+      state.bookType = e.target.value;
+      renderPromptList();
+    });
+
+    document.getElementById("sort-select").addEventListener("change", (e) => {
+      state.sort = e.target.value;
+      renderPromptList();
+    });
+
+    document
+      .getElementById("clear-filters-btn")
+      .addEventListener("click", resetFilters);
+
+    // Prompt list delegated actions
+    document.getElementById("prompt-list").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-action]");
+      if (!btn) return;
+      const action = btn.dataset.action;
+      const id = btn.dataset.id;
+
+      if (action === "vote" && id) {
+        handleVote(id, btn.dataset.vote);
+      } else if (action === "toggle-drawer" && id) {
+        if (state.openDrawers.has(id)) state.openDrawers.delete(id);
+        else state.openDrawers.add(id);
+        renderPromptList();
+      } else if (action === "toggle-tag" && id) {
+        handleToggleReasonTag(id, btn.dataset.tag);
+      } else if (action === "save-note" && id) {
+        const input = document.querySelector(`[data-note-input="${CSS.escape(id)}"]`);
+        handleSaveNote(id, input ? input.value : "");
+      } else if (action === "reset-filters") {
+        resetFilters();
+      } else if (action === "open-add") {
+        openModal("add-modal");
+      }
+    });
+
+    // Add prompt form
+    document
+      .getElementById("add-prompt-form")
+      .addEventListener("submit", handleAddPrompt);
+
+    document.getElementById("new-question").addEventListener("input", (e) => {
+      document.getElementById("question-char-count").textContent = String(
+        e.target.value.length
+      );
+    });
+
+    // Reviewer name form
+    document.getElementById("reviewer-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = document.getElementById("reviewer-name-input").value.trim();
+      state.reviewerName = val;
+      saveString(STORAGE_KEYS.reviewerName, val);
+      updateReviewerUI();
+      closeModal("reviewer-modal");
+      showToast(val ? `Reviewing as ${val}` : "Reviewer name cleared");
+      renderPromptList();
+    });
+
+    // Export modal buttons
+    document
+      .getElementById("download-csv-btn")
+      .addEventListener("click", handleDownloadCsv);
+    document
+      .getElementById("download-json-btn")
+      .addEventListener("click", handleDownloadJson);
+    document.getElementById("copy-digest-btn").addEventListener("click", async () => {
+      const text = buildDigestText();
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast("Summary copied to clipboard");
+      } catch {
+        showToast("Select and copy the summary text below");
+      }
+    });
+
+    document.getElementById("import-json-input").addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      void handleImportJson(file);
+      e.target.value = "";
+    });
+
+    document.getElementById("reset-local-btn").addEventListener("click", () => {
+      if (
+        !window.confirm(
+          "Clear your local votes, notes, and any locally previewed prompt file from this browser?"
+        )
+      ) {
+        return;
+      }
+      state.myVotes = {};
+      state.localPrompts = [];
+      state.basePrompts = Array.isArray(window.DEFAULT_PROMPTS)
+        ? window.DEFAULT_PROMPTS
+        : [];
+      saveJson(STORAGE_KEYS.myVotes, {});
+      saveJson(STORAGE_KEYS.localPrompts, []);
+      saveString(STORAGE_KEYS.customLibrary, "");
+      renderAll();
+      document.getElementById("digest-preview").textContent = buildDigestText();
+      showToast("Local browser state cleared");
+    });
+
+    // Sync modal actions
+    document.getElementById("save-sync-url-btn").addEventListener("click", async () => {
+      const raw = document.getElementById("sync-url-input").value.trim();
+      if (!raw) {
+        state.syncUrl = "";
+        state.remoteState = null;
+        state.syncStatus = "local";
+        saveString(STORAGE_KEYS.syncUrl, "");
+        updateSyncUI();
+        renderAll();
+        showToast("Switched to Local mode");
+        return;
+      }
+
+      if (!isValidHttpUrl(raw)) {
+        showToast("Please paste a valid https:// Google Apps Script URL");
+        return;
+      }
+
+      state.syncUrl = raw;
+      saveString(STORAGE_KEYS.syncUrl, raw);
+      const ok = await fetchRemoteState(false);
+      if (ok) startPolling();
+    });
+
+    document.getElementById("disconnect-sync-btn").addEventListener("click", () => {
+      state.syncUrl = "";
+      state.remoteState = null;
+      state.syncStatus = "local";
+      saveString(STORAGE_KEYS.syncUrl, "");
+      document.getElementById("sync-url-input").value = "";
+      if (state.pollTimer) window.clearInterval(state.pollTimer);
+      updateSyncUI();
+      renderAll();
+      showToast("Disconnected Google Sheet — now in Local mode");
+    });
+
+    document
+      .getElementById("copy-share-link-btn")
+      .addEventListener("click", async () => {
+        const val = document.getElementById("share-sync-link").value;
+        try {
+          await navigator.clipboard.writeText(val);
+          showToast("Team share link copied");
+        } catch {
+          showToast("Copy the link from the box above");
+        }
+      });
+
+    document
+      .getElementById("copy-apps-script-btn")
+      .addEventListener("click", async () => {
+        try {
+          const res = await fetch("google-apps-script.gs");
+          if (!res.ok) throw new Error("Failed to load script");
+          const code = await res.text();
+          await navigator.clipboard.writeText(code);
+          showToast("Google Apps Script copied — paste into Extensions → Apps Script");
+        } catch {
+          showToast("Open google-apps-script.gs to copy the code");
+        }
+      });
+
+    // Modal close buttons & backdrop clicks
+    document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+      btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
+    });
+
+    document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+      backdrop.addEventListener("click", (e) => {
+        if (e.target === backdrop) closeModal(backdrop.id);
+      });
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        document.querySelectorAll(".modal-backdrop").forEach((m) => {
+          if (!m.hidden) closeModal(m.id);
+        });
+      }
+    });
+  }
+
+  // ========================================================================
+  // Initialize
+  // ========================================================================
+
+  populateSelects();
+  updateReviewerUI();
+  updateSyncUI();
+  bindEvents();
+  renderAll();
+
+  if (state.syncUrl) {
+    void fetchRemoteState(true);
+    startPolling();
+  }
+})();
