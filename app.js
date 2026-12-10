@@ -416,6 +416,7 @@
     if (state.reviewerId && state.inFlightPosts === 0 && data.myVotes) {
       const nextMine = {};
       for (const [promptId, rec] of Object.entries(data.myVotes)) {
+        if (promptId === "__reviewer__") continue;
         if (rec && (rec.vote || rec.note || (rec.tags && rec.tags.length))) {
           nextMine[promptId] = {
             vote: rec.vote || null,
@@ -527,7 +528,19 @@
           { ignoreUnsupported: true }
         );
         if (!registered || registered.ok === false) {
-          await fetchRemoteState(true);
+          // Seamless v1 Apps Script fallback: store reviewer presence in Votes under "__reviewer__"
+          await postToSheet(
+            {
+              type: "vote",
+              promptId: "__reviewer__",
+              reviewerId: finalId,
+              reviewerName: finalName,
+              vote: "",
+              tags: ["joined"],
+              note: "",
+            },
+            { ignoreUnsupported: true }
+          );
         }
       } else {
         await fetchRemoteState(true);
