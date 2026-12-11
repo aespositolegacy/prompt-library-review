@@ -898,6 +898,7 @@
 
       if (state.view === "core" && p.source !== "core") return false;
       if (state.view === "archetype" && p.source !== "archetype") return false;
+      if (state.view === "editorial" && p.source !== "editorial") return false;
       if (state.view === "team" && p.source !== "team") return false;
       if (state.view === "top" && stats.net <= 0) return false;
 
@@ -1052,6 +1053,7 @@
     let totalDown = 0;
     let coreCount = 0;
     let archCount = 0;
+    let editorialCount = 0;
     let teamCount = 0;
     let topCount = 0;
 
@@ -1062,6 +1064,7 @@
       totalDown += s.down;
       if (p.source === "core") coreCount += 1;
       else if (p.source === "archetype") archCount += 1;
+      else if (p.source === "editorial") editorialCount += 1;
       else if (p.source === "team") teamCount += 1;
       if (s.net > 0) topCount += 1;
     }
@@ -1081,6 +1084,8 @@
     document.getElementById("count-all").textContent = String(total);
     document.getElementById("count-core").textContent = String(coreCount);
     document.getElementById("count-archetype").textContent = String(archCount);
+    const editorialCountEl = document.getElementById("count-editorial");
+    if (editorialCountEl) editorialCountEl.textContent = String(editorialCount);
     document.getElementById("count-team").textContent = String(teamCount);
     document.getElementById("count-top").textContent = String(topCount);
 
@@ -1184,9 +1189,11 @@
         const sourceBadge =
           p.source === "team"
             ? `<span class="badge badge--team">Suggested by ${escapeHtml(p.authorName || "Teammate")}</span>`
-            : p.source === "archetype"
-              ? `<span class="badge badge--source">${escapeHtml(bookLabel)}</span>`
-              : `<span class="badge badge--source">Core library</span>`;
+            : p.source === "editorial"
+              ? `<span class="badge badge--editorial">New draft · ${escapeHtml(p.bookType === "core" ? "Memoir" : bookLabel)}</span>`
+              : p.source === "archetype"
+                ? `<span class="badge badge--source">${escapeHtml(bookLabel)}</span>`
+                : `<span class="badge badge--source">Core library</span>`;
 
         const tagOptions =
           stats.myVote === "down"

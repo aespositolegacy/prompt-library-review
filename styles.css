@@ -811,6 +811,12 @@ button {
   color: var(--navy-700);
 }
 
+.badge--editorial {
+  background: var(--seafoam-100);
+  border: 1px solid var(--seafoam-200);
+  color: var(--seafoam-900);
+}
+
 .prompt-question {
   margin: 0 0 6px;
   font-family: var(--font-serif-display);

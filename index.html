@@ -20,7 +20,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Text:ital@0;1&family=PT+Serif:ital@0;1&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=6" />
+    <link rel="stylesheet" href="styles.css?v=7" />
   </head>
   <body>
     <header class="site-header">
@@ -118,9 +118,9 @@
             <span class="hero-kicker">Internal Editorial Sandbox</span>
             <h1 id="page-title">Help refine our story prompt library</h1>
             <p class="hero-subtitle">
-              Vote on the 50 prompts currently in the app, flag questions that need a
-              rewrite, and suggest new ones. Everything here stays separate from the live
-              app while our editorial team picks the final list.
+              Vote on prompts from the app and our new journey drafts, flag questions
+              that need a rewrite, and add new ones. Everything here stays separate from
+              the live app while our editorial team picks the final list.
             </p>
           </div>
           <div class="hero-cta">
@@ -138,7 +138,7 @@
           <div class="progress-row">
             <div class="progress-stats">
               <span class="progress-stat">
-                <strong id="stat-reviewed">0</strong> of <strong id="stat-total">50</strong>
+                <strong id="stat-reviewed">0</strong> of <strong id="stat-total">135</strong>
                 reviewed by you
               </span>
               <span class="progress-stat">
@@ -172,7 +172,10 @@
       <section class="controls-section" aria-label="Filter and sort prompts">
         <div class="view-tabs" role="tablist" aria-label="Prompt collections">
           <button type="button" class="view-tab is-active" role="tab" aria-selected="true" data-view="all">
-            All prompts <span class="tab-count" id="count-all">50</span>
+            All prompts <span class="tab-count" id="count-all">135</span>
+          </button>
+          <button type="button" class="view-tab" role="tab" aria-selected="false" data-view="editorial">
+            New journey drafts <span class="tab-count" id="count-editorial">85</span>
           </button>
           <button type="button" class="view-tab" role="tab" aria-selected="false" data-view="core">
             Core library <span class="tab-count" id="count-core">22</span>
@@ -540,8 +543,8 @@
 
     <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
 
-    <script src="prompts-data.js?v=6"></script>
-    <script src="config.js?v=6"></script>
-    <script src="app.js?v=6"></script>
+    <script src="prompts-data.js?v=7"></script>
+    <script src="config.js?v=7"></script>
+    <script src="app.js?v=7"></script>
   </body>
 </html>
