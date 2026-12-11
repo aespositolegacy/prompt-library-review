@@ -8,25 +8,24 @@ Standalone editorial prototype for internal teams to vote on, annotate, and sugg
 
 - **22 Core Library prompts** from `LivingLegacies/src/lib/mock-data.ts` (`Childhood`, `Love & family`, `Work & purpose`, `Values`, `Advice`)
 - **28 Book-Type starter prompts** from `LivingLegacies/src/lib/starter-ideas.ts` across all 9 book types (`Parent's story`, `Grandparent's story`, `Baby book`, `Graduation book`, `Family recipes`, `My own story`, `Memorial book`, `Birthday book`, `Milestone book`)
-- **One-click Upvote / Flag** with quick editorial tags and suggested rewrite notes
-- **Suggest a Prompt** form for adding new ideas
+- **101 Curated Journey Draft prompts** from `living-legacies-all-journeys-review.md` under the **New journey drafts** tab (including `School year`, `Anniversary`, and `Photo stories`)
+- **One-click Upvote / Flag** with quick editorial tags, local-first note drafts, and suggested rewrite notes
+- **Add a Story Prompt** form for adding new ideas
 - **CSV / JSON Export & Slack Summary** for editorial review meetings
 
-## Optional: Connect a shared Google Sheet (60-second setup)
+## Editorial Prompt Curation Rules
 
-Out of the box, the page works immediately in **Local mode** (reviewers can vote, add prompts, and export their ballot). To aggregate live votes, notes, and new prompt suggestions from everyone in real time:
+When adding or curating prompts in this review board, follow these rules:
 
-1. Create a blank Google Sheet (e.g., *Living Legacies Prompt Library Votes*).
-2. Open **Extensions → Apps Script**, delete any starter code, and paste [`google-apps-script.gs`](./google-apps-script.gs). Save.
-3. Click **Deploy → New deployment → Web app**:
-   - **Execute as:** `Me`
-   - **Who has access:** `Anyone`
-4. Authorize and copy the resulting Web App URL (ending in `/exec`).
-5. Either:
-   - Paste the URL into [`config.js`](./config.js) (`syncUrl: "https://script.google.com/macros/s/.../exec"`) and commit so the base GitHub Pages URL syncs automatically for everyone, **or**
-   - Click **Local mode** in the top bar of the live page, paste the URL, and click **Copy link** to send a `?sync=...` link to your team.
+1. **Same broad topic ≠ duplicate.** Only skip a prompt when it elicits essentially the *same* memory in the *same* way (near-verbatim duplicates such as *"What was your first job?"* vs. *"What was your very first job?"*).
+2. **Respect differences in ease of recall and emotional framing.** A concrete, approachable question (e.g., *"What would your family say is very typical of you?"* or *"What do you remember doing with your first paycheck?"*) should **not** be treated as equivalent to a harder, more self-conscious, or broader prompt (e.g., *"What's a little quirk of yours?"*). Keep both so the editorial team can vote on which wording sparks better stories.
+3. **Different life stages and perspectives are distinct.** Childhood allowance/spending-money memories, young-adult first-paycheck stories, and career-pivot stories each unlock different memories and belong as separate candidates.
+4. **Never delete or overwrite existing prompts, votes, notes, or teammate suggestions.** Keep existing prompt IDs stable so all feedback in the shared Google Sheet remains linked.
+
+## Shared Google Sheet Sync
+
+Votes, notes, and team-suggested prompts sync live to the configured Google Apps Script Web App URL in [`config.js`](./config.js) (backed by [`google-apps-script.gs`](./google-apps-script.gs)).
 
 ## Updating the default prompt list later
 
-All default prompts live in a single readable file: [`prompts-data.js`](./prompts-data.js).  
-When your separate prompt library draft is ready, replace the `window.DEFAULT_PROMPTS` array in `prompts-data.js` (or test it locally first using **Export → Preview custom JSON list** on the live page).
+All default prompts live in [`prompts-data.js`](./prompts-data.js). Keep existing IDs intact when adding new candidates, or test an alternate list locally using **Export → Preview custom JSON list** on the live page.
