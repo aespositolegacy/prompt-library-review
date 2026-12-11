@@ -462,26 +462,20 @@ button {
 .view-tabs {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow-x: auto;
-  padding-bottom: 2px;
-  scrollbar-width: none;
-}
-
-.view-tabs::-webkit-scrollbar {
-  display: none;
 }
 
 .view-tab {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 36px;
-  padding: 0 14px;
+  gap: 6px;
+  min-height: 35px;
+  padding: 0 11px;
   border-radius: var(--radius-full);
   border: 1px solid transparent;
   background: transparent;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--warm-600);
   white-space: nowrap;
