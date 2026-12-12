@@ -3049,8 +3049,9 @@
       (remainingAfter >= 1 ? `<div class="deck-peek-card" aria-hidden="true"></div>` : "");
 
     stage.innerHTML = `
-      ${peekHtml}
-      <article class="deck-card" id="active-deck-card" data-prompt-id="${escapeHtml(prompt.id)}"${isNewCard ? "" : ' style="animation:none;"'}>
+      <div class="deck-card-stack">
+        ${peekHtml}
+        <article class="deck-card" id="active-deck-card" data-prompt-id="${escapeHtml(prompt.id)}"${isNewCard ? "" : ' style="animation:none;"'}>
         <div class="deck-stamp deck-stamp--keep" aria-hidden="true">KEEP</div>
         <div class="deck-stamp deck-stamp--flag" aria-hidden="true">FLAG</div>
 
@@ -3135,7 +3136,8 @@
               : ""
           }
         </div>
-      </article>
+        </article>
+      </div>
     `;
 
     renderDeckFeedbackTray();

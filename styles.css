@@ -1806,41 +1806,53 @@ button {
   transition: width 260ms var(--ease-soft);
 }
 
+.deck-header,
+.deck-subbar,
+.deck-progress-track,
+.deck-dock,
+.deck-gesture-hint {
+  flex-shrink: 0;
+}
+
 /* Swipe Card Stack */
 .deck-stage {
   position: relative;
   flex: 1 1 auto;
-  min-height: 340px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 8px 0 14px;
+  padding: 6px 0 22px;
+}
+
+.deck-card-stack {
+  position: relative;
+  width: 100%;
 }
 
 .deck-peek-card {
   position: absolute;
-  inset: 14px 10px 6px;
+  inset: 0;
   border-radius: 22px;
-  background: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.78);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-sm);
   pointer-events: none;
-  transform: scale(0.955) translateY(10px);
+  transform: scale(0.955) translateY(11px);
+  transform-origin: center bottom;
   transition: transform 240ms var(--ease-soft);
 }
 
 .deck-peek-card--back {
-  inset: 18px 20px 2px;
-  background: rgba(255, 255, 255, 0.45);
-  transform: scale(0.915) translateY(18px);
+  background: rgba(255, 255, 255, 0.48);
+  transform: scale(0.91) translateY(21px);
 }
 
 .deck-card {
   position: relative;
   z-index: 2;
   width: 100%;
-  min-height: 315px;
-  max-height: 58vh;
+  min-height: 300px;
+  max-height: 52vh;
   overflow-y: auto;
   background: #ffffff;
   border: 1px solid var(--border-default);
