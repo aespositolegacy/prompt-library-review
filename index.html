@@ -20,7 +20,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Text:ital@0;1&family=PT+Serif:ital@0;1&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=12" />
+    <link rel="stylesheet" href="styles.css?v=14" />
   </head>
   <body>
     <header class="site-header">
@@ -100,6 +100,14 @@
             <span>Export</span>
           </button>
 
+          <button type="button" id="open-deck-header-btn" class="btn btn-review-header" title="Open mobile-friendly swipe review mode">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4" y="4" width="13" height="17" rx="2.5" />
+              <path d="M17 7h1.5A2.5 2.5 0 0 1 21 9.5v9A2.5 2.5 0 0 1 18.5 21H9" />
+            </svg>
+            <span>Quick review</span>
+          </button>
+
           <button type="button" id="open-add-btn" class="btn btn-primary btn-add-header">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="12" y1="5" x2="12" y2="19" />
@@ -124,6 +132,14 @@
             </p>
           </div>
           <div class="hero-cta">
+            <button type="button" id="hero-review-btn" class="btn btn-hero-review">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="4" y="4" width="13" height="17" rx="2.5" />
+                <path d="M17 7h1.5A2.5 2.5 0 0 1 21 9.5v9A2.5 2.5 0 0 1 18.5 21H9" />
+              </svg>
+              <span>Start quick review</span>
+              <span class="review-left-badge" id="hero-review-badge">159 left</span>
+            </button>
             <button type="button" id="hero-add-btn" class="btn btn-primary btn-hero-add">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <line x1="12" y1="5" x2="12" y2="19" />
@@ -558,10 +574,140 @@
       </div>
     </div>
 
+    <!-- ====================================================================
+         Full-Screen Overlay: Mobile-Friendly Quick Review (Swipe Deck)
+         ==================================================================== -->
+    <div id="review-deck-modal" class="deck-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="deck-title">
+      <div class="deck-shell">
+        <div class="deck-header">
+          <div class="deck-header-left">
+            <span class="deck-kicker">Quick Review Task</span>
+            <h2 id="deck-title" class="deck-title">Swipe to vote</h2>
+          </div>
+          <div class="deck-header-right">
+            <span id="deck-streak-pill" class="deck-streak-pill" hidden></span>
+            <button type="button" id="deck-close-btn" class="modal-close" aria-label="Close Quick Review">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="deck-subbar">
+          <label for="deck-queue-select" class="sr-only">Choose prompt deck</label>
+          <select id="deck-queue-select" class="select-input deck-queue-select"></select>
+          <div class="deck-progress-meta">
+            <span id="deck-counter">0 left</span>
+          </div>
+        </div>
+
+        <div class="deck-progress-track" aria-hidden="true">
+          <div class="deck-progress-fill" id="deck-progress-fill"></div>
+        </div>
+
+        <div class="deck-stage" id="deck-stage"></div>
+
+        <div id="deck-feedback-tray" class="deck-feedback-tray" hidden>
+          <div class="deck-feedback-head">
+            <span class="drawer-label" style="margin: 0;">Quick tags &amp; note</span>
+            <button type="button" id="deck-feedback-done" class="btn btn-ghost btn-sm">Done</button>
+          </div>
+          <div id="deck-tag-picker" class="tag-picker"></div>
+          <div class="deck-note-row">
+            <label for="deck-note-input" class="sr-only">Note or suggested rewrite</label>
+            <textarea
+              id="deck-note-input"
+              class="textarea-input"
+              rows="2"
+              maxlength="800"
+              placeholder="Suggest tighter wording, a follow-up, or why to keep/cut..."
+            ></textarea>
+          </div>
+          <p class="deck-note-hint">
+            Saved locally as you type — automatically uploads when you swipe or tap Keep / Flag.
+          </p>
+        </div>
+
+        <div class="deck-dock" id="deck-dock">
+          <button
+            type="button"
+            id="deck-undo-btn"
+            class="deck-action deck-action--sm"
+            title="Undo last card (Z)"
+            aria-label="Undo last card"
+            disabled
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 7v6h6" />
+              <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            id="deck-flag-btn"
+            class="deck-action deck-action--flag"
+            title="Flag — cut or rewrite (←)"
+            aria-label="Flag — cut or rewrite"
+          >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17 14V2" />
+              <path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22h0a3.13 3.13 0 0 1-3-3.88Z" />
+            </svg>
+            <span>Flag</span>
+          </button>
+
+          <button
+            type="button"
+            id="deck-note-btn"
+            class="deck-action deck-action--note"
+            title="Add tags or a note (N)"
+            aria-label="Add feedback note or tags"
+            aria-expanded="false"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+            <span id="deck-note-btn-label">Feedback</span>
+          </button>
+
+          <button
+            type="button"
+            id="deck-keep-btn"
+            class="deck-action deck-action--keep"
+            title="Keep this prompt (→)"
+            aria-label="Keep this prompt"
+          >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7 10v12" />
+              <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2h0a3.13 3.13 0 0 1 3 3.88Z" />
+            </svg>
+            <span>Keep</span>
+          </button>
+
+          <button
+            type="button"
+            id="deck-skip-btn"
+            class="deck-action deck-action--sm"
+            title="Skip for now (Space)"
+            aria-label="Skip for now"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="13 17 18 12 13 7" />
+              <polyline points="6 17 11 12 6 7" />
+            </svg>
+          </button>
+        </div>
+
+        <p class="deck-gesture-hint" id="deck-gesture-hint">
+          Swipe right to keep · Swipe left to flag · Tap Feedback to add tags or a note
+        </p>
+      </div>
+    </div>
+
     <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
 
     <script src="prompts-data.js?v=12"></script>
     <script src="config.js?v=13"></script>
-    <script src="app.js?v=12"></script>
+    <script src="app.js?v=14"></script>
   </body>
 </html>

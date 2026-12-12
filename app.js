@@ -54,6 +54,22 @@
     openFollowUps: new Set(),
     addModalAuthorId: "",
     addModalAuthorName: "",
+    deck: {
+      open: false,
+      mode: "unreviewed",
+      queue: [],
+      index: 0,
+      skippedIds: [],
+      history: [],
+      sessionReviewed: 0,
+      sessionKept: 0,
+      sessionFlagged: 0,
+      sessionNoted: 0,
+      feedbackOpen: false,
+      followUpsOpen: false,
+      pendingTags: [],
+      animating: false,
+    },
     pollTimer: null,
   };
 
@@ -1074,10 +1090,6 @@
     if (label) {
       label.textContent = state.reviewerName ? state.reviewerName : "Set name";
     }
-    const authorInput = document.getElementById("new-author");
-    if (authorInput && !authorInput.value && state.reviewerName) {
-      authorInput.value = state.reviewerName;
-    }
   }
 
   function updateSyncUI() {
@@ -1173,6 +1185,7 @@
     }
 
     const total = all.length;
+    const unreviewed = Math.max(0, total - reviewed);
     const pct = total > 0 ? Math.round((reviewed / total) * 100) : 0;
 
     document.getElementById("stat-reviewed").textContent = String(reviewed);
@@ -1180,6 +1193,11 @@
     document.getElementById("stat-up").textContent = String(totalUp);
     document.getElementById("stat-down").textContent = String(totalDown);
     document.getElementById("stat-team").textContent = String(teamCount);
+
+    const heroBadge = document.getElementById("hero-review-badge");
+    if (heroBadge) {
+      heroBadge.textContent = unreviewed > 0 ? `${unreviewed} left` : "All caught up!";
+    }
 
     document.getElementById("progress-bar-fill").style.width = `${pct}%`;
     document.getElementById("progress-bar").setAttribute("aria-valuenow", String(pct));
@@ -2470,6 +2488,96 @@
         }
       });
 
+    // Quick Review (Swipe Deck) triggers & controls
+    const openDeckHeaderBtn = document.getElementById("open-deck-header-btn");
+    if (openDeckHeaderBtn) {
+      openDeckHeaderBtn.addEventListener("click", () => openReviewDeck());
+    }
+    const heroReviewBtn = document.getElementById("hero-review-btn");
+    if (heroReviewBtn) {
+      heroReviewBtn.addEventListener("click", () => openReviewDeck());
+    }
+    const deckCloseBtn = document.getElementById("deck-close-btn");
+    if (deckCloseBtn) {
+      deckCloseBtn.addEventListener("click", closeReviewDeck);
+    }
+    const deckQueueSelect = document.getElementById("deck-queue-select");
+    if (deckQueueSelect) {
+      deckQueueSelect.addEventListener("change", (e) => {
+        setDeckQueue(e.target.value || "unreviewed");
+      });
+    }
+    const deckKeepBtn = document.getElementById("deck-keep-btn");
+    if (deckKeepBtn) {
+      deckKeepBtn.addEventListener("click", () => commitDeckDecision("up"));
+    }
+    const deckFlagBtn = document.getElementById("deck-flag-btn");
+    if (deckFlagBtn) {
+      deckFlagBtn.addEventListener("click", () => commitDeckDecision("down"));
+    }
+    const deckSkipBtn = document.getElementById("deck-skip-btn");
+    if (deckSkipBtn) {
+      deckSkipBtn.addEventListener("click", () => commitDeckDecision("skip"));
+    }
+    const deckUndoBtn = document.getElementById("deck-undo-btn");
+    if (deckUndoBtn) {
+      deckUndoBtn.addEventListener("click", undoDeckDecision);
+    }
+    const deckNoteBtn = document.getElementById("deck-note-btn");
+    if (deckNoteBtn) {
+      deckNoteBtn.addEventListener("click", () => toggleDeckFeedbackTray());
+    }
+    const deckFeedbackDone = document.getElementById("deck-feedback-done");
+    if (deckFeedbackDone) {
+      deckFeedbackDone.addEventListener("click", () => toggleDeckFeedbackTray(false));
+    }
+    const deckTagPicker = document.getElementById("deck-tag-picker");
+    if (deckTagPicker) {
+      deckTagPicker.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-deck-tag]");
+        if (!btn) return;
+        const tag = btn.dataset.deckTag;
+        if (!tag) return;
+        const idx = state.deck.pendingTags.indexOf(tag);
+        if (idx === -1) state.deck.pendingTags.push(tag);
+        else state.deck.pendingTags.splice(idx, 1);
+        renderDeckFeedbackTray();
+      });
+    }
+    const deckNoteInput = document.getElementById("deck-note-input");
+    if (deckNoteInput) {
+      deckNoteInput.addEventListener("input", (e) => {
+        const prompt = getCurrentDeckPrompt();
+        if (!prompt) return;
+        setNoteDraft(prompt.id, e.target.value);
+        updateDeckNoteButton();
+      });
+    }
+    const deckStage = document.getElementById("deck-stage");
+    if (deckStage) {
+      deckStage.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-deck-action]");
+        if (!btn) return;
+        const act = btn.dataset.deckAction;
+        if (act === "toggle-followups") {
+          state.deck.followUpsOpen = !state.deck.followUpsOpen;
+          renderDeck();
+        } else if (act === "review-skipped") {
+          const skipped = [...state.deck.skippedIds];
+          state.deck.skippedIds = [];
+          state.deck.queue = skipped;
+          state.deck.index = 0;
+          state.deck.feedbackOpen = false;
+          state.deck.followUpsOpen = false;
+          renderDeck();
+        } else if (act === "review-all") {
+          setDeckQueue("all");
+        } else if (act === "close-deck") {
+          closeReviewDeck();
+        }
+      });
+    }
+
     // Modal close buttons & backdrop clicks
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
       btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
@@ -2482,12 +2590,702 @@
     });
 
     document.addEventListener("keydown", (e) => {
+      if (state.deck.open) {
+        const tag = (document.activeElement && document.activeElement.tagName) || "";
+        const inField = tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT";
+        if (e.key === "Escape") {
+          if (state.deck.feedbackOpen) {
+            toggleDeckFeedbackTray(false);
+          } else {
+            closeReviewDeck();
+          }
+          return;
+        }
+        if (inField) return;
+        if (e.key === "ArrowRight" || e.key === "k" || e.key === "K") {
+          e.preventDefault();
+          commitDeckDecision("up");
+        } else if (e.key === "ArrowLeft" || e.key === "f" || e.key === "F") {
+          e.preventDefault();
+          commitDeckDecision("down");
+        } else if (e.key === " " || e.key === "s" || e.key === "S") {
+          e.preventDefault();
+          commitDeckDecision("skip");
+        } else if (e.key === "n" || e.key === "N") {
+          e.preventDefault();
+          toggleDeckFeedbackTray();
+        } else if (e.key === "z" || e.key === "Z" || e.key === "Backspace") {
+          e.preventDefault();
+          undoDeckDecision();
+        }
+        return;
+      }
+
       if (e.key === "Escape") {
         document.querySelectorAll(".modal-backdrop").forEach((m) => {
           if (!m.hidden) closeModal(m.id);
         });
       }
     });
+  }
+
+  // ========================================================================
+  // Quick Review (Mobile-Friendly Swipe Deck)
+  // ========================================================================
+
+  function getPromptById(promptId) {
+    return getAllPrompts().find((p) => p.id === promptId) || null;
+  }
+
+  function getCurrentDeckPrompt() {
+    if (state.deck.index < 0 || state.deck.index >= state.deck.queue.length) {
+      return null;
+    }
+    return getPromptById(state.deck.queue[state.deck.index]);
+  }
+
+  function buildDeckQueueForMode(mode) {
+    const all = getAllPrompts();
+    if (mode === "unreviewed") {
+      return all.filter((p) => !getPromptStats(p.id).myVote).map((p) => p.id);
+    }
+    if (mode === "editorial") {
+      return all.filter((p) => p.source === "editorial").map((p) => p.id);
+    }
+    if (mode === "team") {
+      return all.filter((p) => p.source === "team").map((p) => p.id);
+    }
+    if (mode && mode.startsWith("cat:")) {
+      const catId = mode.slice(4);
+      const inCat = all.filter((p) => p.category === catId);
+      const unrev = inCat.filter((p) => !getPromptStats(p.id).myVote);
+      return (unrev.length > 0 ? unrev : inCat).map((p) => p.id);
+    }
+    return all.map((p) => p.id);
+  }
+
+  function populateDeckQueueSelect() {
+    const select = document.getElementById("deck-queue-select");
+    if (!select) return;
+    const all = getAllPrompts();
+    const unrevCount = all.filter((p) => !getPromptStats(p.id).myVote).length;
+    const edCount = all.filter((p) => p.source === "editorial").length;
+    const teamCount = all.filter((p) => p.source === "team").length;
+
+    const options = [
+      { value: "unreviewed", label: `Unreviewed by me (${unrevCount})` },
+      { value: "all", label: `All prompts (${all.length})` },
+      { value: "editorial", label: `New journey drafts (${edCount})` },
+      { value: "team", label: `Team suggestions (${teamCount})` },
+      ...CATEGORIES.map((c) => {
+        const count = all.filter((p) => p.category === c.id).length;
+        return { value: `cat:${c.id}`, label: `${c.label} (${count})` };
+      }),
+    ];
+
+    select.innerHTML = options
+      .map(
+        (o) =>
+          `<option value="${escapeHtml(o.value)}" ${
+            o.value === state.deck.mode ? "selected" : ""
+          }>${escapeHtml(o.label)}</option>`
+      )
+      .join("");
+  }
+
+  function setDeckQueue(mode) {
+    state.deck.mode = mode;
+    state.deck.queue = buildDeckQueueForMode(mode);
+    state.deck.index = 0;
+    state.deck.skippedIds = [];
+    state.deck.history = [];
+    state.deck.feedbackOpen = false;
+    state.deck.followUpsOpen = false;
+    state.deck.loadedPromptId = "";
+    state.deck.animating = false;
+    populateDeckQueueSelect();
+    renderDeck();
+  }
+
+  function openReviewDeck(initialMode) {
+    if (!state.reviewerName) {
+      openModal("reviewer-modal");
+      showToast("Pick your name first so your votes sync to your profile");
+      return;
+    }
+
+    const modal = document.getElementById("review-deck-modal");
+    if (!modal) return;
+
+    const defaultMode =
+      initialMode ||
+      (state.category !== "all"
+        ? `cat:${state.category}`
+        : buildDeckQueueForMode("unreviewed").length > 0
+          ? "unreviewed"
+          : "all");
+
+    state.deck.open = true;
+    state.deck.sessionReviewed = 0;
+    state.deck.sessionKept = 0;
+    state.deck.sessionFlagged = 0;
+    state.deck.sessionNoted = 0;
+
+    modal.hidden = false;
+    document.body.style.overflow = "hidden";
+    setDeckQueue(defaultMode);
+  }
+
+  function closeReviewDeck() {
+    const modal = document.getElementById("review-deck-modal");
+    if (!modal) return;
+    state.deck.open = false;
+    state.deck.feedbackOpen = false;
+    state.deck.animating = false;
+    modal.hidden = true;
+    const anyOtherOpen = Array.from(
+      document.querySelectorAll(".modal-backdrop")
+    ).some((m) => !m.hidden);
+    if (!anyOtherOpen) document.body.style.overflow = "";
+    renderAll();
+  }
+
+  function updateDeckNoteButton() {
+    const noteBtn = document.getElementById("deck-note-btn");
+    const labelEl = document.getElementById("deck-note-btn-label");
+    const noteInput = document.getElementById("deck-note-input");
+    if (!noteBtn || !labelEl) return;
+
+    const tagCount = state.deck.pendingTags.length;
+    const hasNote = Boolean(noteInput && noteInput.value.trim());
+    const total = tagCount + (hasNote ? 1 : 0);
+
+    noteBtn.classList.toggle("is-open", state.deck.feedbackOpen);
+    noteBtn.classList.toggle("has-feedback", total > 0);
+    noteBtn.setAttribute("aria-expanded", state.deck.feedbackOpen ? "true" : "false");
+    labelEl.textContent = total > 0 ? `Feedback (${total})` : "Feedback";
+  }
+
+  function renderDeckFeedbackTray() {
+    const tray = document.getElementById("deck-feedback-tray");
+    const tagPicker = document.getElementById("deck-tag-picker");
+    if (!tray || !tagPicker) return;
+
+    tray.hidden = !state.deck.feedbackOpen;
+    const allTags = [...(REASON_TAGS.up || []), ...(REASON_TAGS.down || [])];
+    tagPicker.innerHTML = allTags
+      .map((opt) => {
+        const selected = state.deck.pendingTags.includes(opt.id);
+        return `
+          <button
+            type="button"
+            class="reason-chip ${selected ? "is-selected" : ""}"
+            data-deck-tag="${escapeHtml(opt.id)}"
+            aria-pressed="${selected ? "true" : "false"}"
+          >
+            ${escapeHtml(opt.label)}
+          </button>
+        `;
+      })
+      .join("");
+
+    updateDeckNoteButton();
+  }
+
+  function toggleDeckFeedbackTray(forceOpen) {
+    if (!getCurrentDeckPrompt()) return;
+    const next =
+      typeof forceOpen === "boolean" ? forceOpen : !state.deck.feedbackOpen;
+    state.deck.feedbackOpen = next;
+    renderDeckFeedbackTray();
+    if (next) {
+      const noteInput = document.getElementById("deck-note-input");
+      if (noteInput) window.setTimeout(() => noteInput.focus(), 40);
+    }
+  }
+
+  function bindDeckCardDrag(cardEl) {
+    if (!cardEl) return;
+    let pointerId = null;
+    let startX = 0;
+    let startY = 0;
+    let startTime = 0;
+    let dx = 0;
+    let dy = 0;
+    let isDragging = false;
+    let lockedVertical = false;
+
+    const keepStamp = cardEl.querySelector(".deck-stamp--keep");
+    const flagStamp = cardEl.querySelector(".deck-stamp--flag");
+
+    const resetTransform = () => {
+      cardEl.classList.remove("is-dragging");
+      cardEl.style.transform = "";
+      if (keepStamp) keepStamp.style.opacity = "0";
+      if (flagStamp) flagStamp.style.opacity = "0";
+    };
+
+    cardEl.addEventListener("pointerdown", (e) => {
+      if (state.deck.animating) return;
+      if (e.button && e.button !== 0) return;
+      if (e.target.closest("button, textarea, input, select, a, label")) return;
+
+      pointerId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      startTime = Date.now();
+      dx = 0;
+      dy = 0;
+      isDragging = false;
+      lockedVertical = false;
+    });
+
+    cardEl.addEventListener("pointermove", (e) => {
+      if (pointerId === null || e.pointerId !== pointerId) return;
+      dx = e.clientX - startX;
+      dy = e.clientY - startY;
+
+      if (!isDragging && !lockedVertical) {
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+          isDragging = true;
+          cardEl.classList.add("is-dragging");
+          try {
+            cardEl.setPointerCapture(pointerId);
+          } catch {
+            // Ignore capture failures
+          }
+        } else if (Math.abs(dy) > 12) {
+          lockedVertical = true;
+          return;
+        } else {
+          return;
+        }
+      }
+
+      if (!isDragging) return;
+      e.preventDefault();
+
+      const rot = Math.max(-18, Math.min(18, dx * 0.048));
+      cardEl.style.transform = `translate3d(${dx}px, ${dy * 0.16}px, 0) rotate(${rot}deg)`;
+
+      const keepAlpha = Math.min(1, Math.max(0, (dx - 18) / 85));
+      const flagAlpha = Math.min(1, Math.max(0, (-dx - 18) / 85));
+      if (keepStamp) keepStamp.style.opacity = String(keepAlpha);
+      if (flagStamp) flagStamp.style.opacity = String(flagAlpha);
+    });
+
+    const finishDrag = (e) => {
+      if (pointerId === null || e.pointerId !== pointerId) return;
+      const wasDragging = isDragging;
+      const finalDx = dx;
+      const elapsed = Math.max(1, Date.now() - startTime);
+      const velocity = Math.abs(finalDx) / elapsed;
+      pointerId = null;
+      isDragging = false;
+      lockedVertical = false;
+
+      if (!wasDragging) return;
+      cardEl.classList.remove("is-dragging");
+
+      if (finalDx > 88 || (finalDx > 40 && velocity > 0.5)) {
+        commitDeckDecision("up", true);
+      } else if (finalDx < -88 || (finalDx < -40 && velocity > 0.5)) {
+        commitDeckDecision("down", true);
+      } else {
+        resetTransform();
+      }
+    };
+
+    cardEl.addEventListener("pointerup", finishDrag);
+    cardEl.addEventListener("pointercancel", (e) => {
+      if (pointerId === null || e.pointerId !== pointerId) return;
+      pointerId = null;
+      isDragging = false;
+      lockedVertical = false;
+      resetTransform();
+    });
+  }
+
+  function renderDeck() {
+    const stage = document.getElementById("deck-stage");
+    const dock = document.getElementById("deck-dock");
+    const gestureHint = document.getElementById("deck-gesture-hint");
+    const counterEl = document.getElementById("deck-counter");
+    const fillEl = document.getElementById("deck-progress-fill");
+    const streakEl = document.getElementById("deck-streak-pill");
+    const undoBtn = document.getElementById("deck-undo-btn");
+    const noteInput = document.getElementById("deck-note-input");
+    if (!stage || !dock) return;
+
+    const total = state.deck.queue.length;
+    const idx = state.deck.index;
+    const doneCount = Math.min(idx, total);
+    const pct = total > 0 ? Math.round((doneCount / total) * 100) : 100;
+
+    if (fillEl) fillEl.style.width = `${pct}%`;
+    if (streakEl) {
+      if (state.deck.sessionReviewed > 0) {
+        streakEl.hidden = false;
+        streakEl.textContent = `${state.deck.sessionReviewed} reviewed`;
+      } else {
+        streakEl.hidden = true;
+      }
+    }
+    if (undoBtn) {
+      undoBtn.disabled = state.deck.history.length === 0;
+    }
+
+    const prompt = getCurrentDeckPrompt();
+    if (!prompt) {
+      if (counterEl) {
+        counterEl.textContent = total === 0 ? "All caught up" : `${total} of ${total} done`;
+      }
+      dock.hidden = true;
+      if (gestureHint) gestureHint.hidden = true;
+      state.deck.feedbackOpen = false;
+      renderDeckFeedbackTray();
+
+      const skippedCount = state.deck.skippedIds.length;
+      const headline =
+        state.deck.sessionReviewed > 0
+          ? "Nice work — deck complete!"
+          : state.deck.mode === "unreviewed"
+            ? "You’re all caught up!"
+            : "No prompts in this deck";
+      const subcopy =
+        state.deck.sessionReviewed > 0
+          ? "Every vote and note you just made is synced to the shared board."
+          : "You’ve already reviewed every prompt in this set. Pick another category above or review all prompts again.";
+
+      stage.innerHTML = `
+        <div class="deck-complete">
+          <div class="deck-complete-icon" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+          </div>
+          <h3>${escapeHtml(headline)}</h3>
+          <p>${escapeHtml(subcopy)}</p>
+          ${
+            state.deck.sessionReviewed > 0
+              ? `
+                <div class="deck-summary-grid">
+                  <div class="deck-summary-stat">
+                    <strong>${state.deck.sessionKept}</strong>
+                    <span>Kept</span>
+                  </div>
+                  <div class="deck-summary-stat">
+                    <strong>${state.deck.sessionFlagged}</strong>
+                    <span>Flagged</span>
+                  </div>
+                  <div class="deck-summary-stat">
+                    <strong>${state.deck.sessionNoted}</strong>
+                    <span>Notes</span>
+                  </div>
+                </div>
+              `
+              : ""
+          }
+          <div class="deck-complete-actions">
+            ${
+              skippedCount > 0
+                ? `<button type="button" class="btn btn-secondary" data-deck-action="review-skipped">Review ${skippedCount} skipped</button>`
+                : ""
+            }
+            <button type="button" class="btn btn-secondary" data-deck-action="review-all">Review all prompts</button>
+            <button type="button" class="btn btn-primary" data-deck-action="close-deck">Back to library</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    dock.hidden = false;
+    if (gestureHint) gestureHint.hidden = false;
+    if (counterEl) {
+      counterEl.textContent = `${idx + 1} of ${total}`;
+    }
+
+    const stats = getPromptStats(prompt.id);
+    const catLabel = CATEGORY_MAP.get(prompt.category) || "General";
+    const bookLabel = BOOK_TYPE_MAP.get(prompt.bookType) || "Core Library";
+    const hasVariant = Boolean(prompt.proposedVariant);
+    const followUps = Array.isArray(prompt.followUps) ? prompt.followUps : [];
+    const hasEditorialCompanion = hasVariant || followUps.length > 0;
+    const followUpBtnLabel = hasVariant
+      ? "Alt wording & follow-ups"
+      : `Follow-ups (${followUps.length})`;
+
+    // Sync pending tags & note input only when switching to a new card (preserve unsaved tags on same-card re-render)
+    const isNewCard = state.deck.loadedPromptId !== prompt.id;
+    if (isNewCard) {
+      state.deck.loadedPromptId = prompt.id;
+      state.deck.pendingTags = Array.isArray(stats.myTags) ? [...stats.myTags] : [];
+      const hasDraft = Object.prototype.hasOwnProperty.call(state.noteDrafts, prompt.id);
+      if (noteInput) {
+        noteInput.value = hasDraft ? state.noteDrafts[prompt.id] : stats.myNote || "";
+      }
+    }
+
+    const sourceBadge =
+      prompt.source === "team"
+        ? `<span class="badge badge--team">Suggested by ${escapeHtml(prompt.authorName || "Teammate")}</span>`
+        : prompt.source === "editorial"
+          ? `<span class="badge badge--editorial">New draft · ${escapeHtml(prompt.bookType === "core" ? "Memoir" : bookLabel)}</span>`
+          : prompt.source === "archetype"
+            ? `<span class="badge badge--source">${escapeHtml(bookLabel)}</span>`
+            : `<span class="badge badge--source">Core library</span>`;
+
+    const myVotePill =
+      stats.myVote === "up"
+        ? `<span class="deck-my-vote-pill deck-my-vote-pill--up">You kept this</span>`
+        : stats.myVote === "down"
+          ? `<span class="deck-my-vote-pill deck-my-vote-pill--down">You flagged this</span>`
+          : "";
+
+    const remainingAfter = total - idx - 1;
+    const peekHtml =
+      (remainingAfter >= 2 ? `<div class="deck-peek-card deck-peek-card--back" aria-hidden="true"></div>` : "") +
+      (remainingAfter >= 1 ? `<div class="deck-peek-card" aria-hidden="true"></div>` : "");
+
+    stage.innerHTML = `
+      ${peekHtml}
+      <article class="deck-card" id="active-deck-card" data-prompt-id="${escapeHtml(prompt.id)}"${isNewCard ? "" : ' style="animation:none;"'}>
+        <div class="deck-stamp deck-stamp--keep" aria-hidden="true">KEEP</div>
+        <div class="deck-stamp deck-stamp--flag" aria-hidden="true">FLAG</div>
+
+        <div class="deck-card-top">
+          <div class="deck-card-badges">
+            <span class="badge badge--cat-${escapeHtml(prompt.category)}">${escapeHtml(catLabel)}</span>
+            ${sourceBadge}
+          </div>
+          ${
+            stats.total > 0
+              ? `<span class="deck-team-score" title="Current team votes">${stats.up}↑ ${stats.down}↓</span>`
+              : ""
+          }
+        </div>
+
+        <h3 class="deck-question">${escapeHtml(prompt.question)}</h3>
+        ${prompt.hint ? `<p class="deck-hint">${escapeHtml(prompt.hint)}</p>` : ""}
+
+        <div class="deck-card-extras">
+          <div class="deck-card-meta-row">
+            ${
+              hasEditorialCompanion
+                ? `
+                  <button
+                    type="button"
+                    class="inline-action ${hasVariant ? "has-variant" : ""}"
+                    data-deck-action="toggle-followups"
+                    aria-expanded="${state.deck.followUpsOpen ? "true" : "false"}"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 3l1.9 4.6L19 9.5l-4.6 1.9L12 16l-1.9-4.6L5 9.5l4.6-1.9L12 3z" />
+                    </svg>
+                    <span>${escapeHtml(followUpBtnLabel)}</span>
+                  </button>
+                `
+                : "<span></span>"
+            }
+            <div style="display:flex; align-items:center; gap:8px;">
+              ${myVotePill}
+              <span class="prompt-id-tag">${escapeHtml(prompt.id)}</span>
+            </div>
+          </div>
+
+          ${
+            hasEditorialCompanion && state.deck.followUpsOpen
+              ? `
+                <div class="editorial-panel" style="margin-top:0;">
+                  ${
+                    hasVariant
+                      ? `
+                        <div class="variant-box">
+                          <p class="drawer-label">Suggested alternate wording</p>
+                          <p class="variant-question">${escapeHtml(prompt.proposedVariant)}</p>
+                          <p class="variant-note">Compare against the current wording above — mention which you prefer in Feedback.</p>
+                        </div>
+                      `
+                      : ""
+                  }
+                  ${
+                    followUps.length > 0
+                      ? `
+                        <div>
+                          <p class="drawer-label">Adaptive follow-up examples</p>
+                          <ul class="followup-list">
+                            ${followUps
+                              .map(
+                                (f) => `
+                                  <li class="followup-item">
+                                    ${f.condition ? `<span class="followup-cond">${escapeHtml(f.condition)}</span>` : ""}
+                                    <span class="followup-q">${escapeHtml(f.question)}</span>
+                                  </li>
+                                `
+                              )
+                              .join("")}
+                          </ul>
+                        </div>
+                      `
+                      : ""
+                  }
+                </div>
+              `
+              : ""
+          }
+        </div>
+      </article>
+    `;
+
+    renderDeckFeedbackTray();
+    bindDeckCardDrag(document.getElementById("active-deck-card"));
+  }
+
+  function commitDeckDecision(action, fromSwipe) {
+    if (state.deck.animating) return;
+    const prompt = getCurrentDeckPrompt();
+    if (!prompt) return;
+
+    state.deck.animating = true;
+    const cardEl = document.getElementById("active-deck-card");
+    const noteInput = document.getElementById("deck-note-input");
+    const typedNote = noteInput ? noteInput.value.trim().slice(0, 800) : "";
+    const chosenTags = [...state.deck.pendingTags];
+
+    if (cardEl) {
+      if (action === "up") {
+        const keepStamp = cardEl.querySelector(".deck-stamp--keep");
+        if (keepStamp) keepStamp.style.opacity = "1";
+        cardEl.classList.add("is-exiting-right");
+      } else if (action === "down") {
+        const flagStamp = cardEl.querySelector(".deck-stamp--flag");
+        if (flagStamp) flagStamp.style.opacity = "1";
+        cardEl.classList.add("is-exiting-left");
+      } else {
+        cardEl.classList.add("is-exiting-skip");
+      }
+    }
+
+    const delay = fromSwipe ? 185 : 215;
+    window.setTimeout(() => {
+      const prevRec = state.myVotes[prompt.id]
+        ? {
+            vote: state.myVotes[prompt.id].vote || null,
+            tags: Array.isArray(state.myVotes[prompt.id].tags)
+              ? [...state.myVotes[prompt.id].tags]
+              : [],
+            note: state.myVotes[prompt.id].note || "",
+            updatedAt: state.myVotes[prompt.id].updatedAt || "",
+          }
+        : null;
+
+      state.deck.history.push({
+        promptId: prompt.id,
+        prevVoteRec: prevRec,
+        prevIndex: state.deck.index,
+        action,
+        hadNewNote: Boolean(typedNote && typedNote !== ((prevRec && prevRec.note) || "")),
+      });
+
+      if (action === "up" || action === "down") {
+        const updated = {
+          vote: action,
+          tags: chosenTags,
+          note: typedNote,
+          updatedAt: new Date().toISOString(),
+        };
+        state.myVotes[prompt.id] = updated;
+        if (Object.prototype.hasOwnProperty.call(state.noteDrafts, prompt.id)) {
+          delete state.noteDrafts[prompt.id];
+          saveJson(STORAGE_KEYS.noteDrafts, state.noteDrafts);
+        }
+        saveJson(STORAGE_KEYS.myVotes, state.myVotes);
+
+        state.deck.sessionReviewed += 1;
+        if (action === "up") state.deck.sessionKept += 1;
+        else state.deck.sessionFlagged += 1;
+        if (typedNote && typedNote !== ((prevRec && prevRec.note) || "")) {
+          state.deck.sessionNoted += 1;
+        }
+
+        if (state.deck.sessionReviewed > 0 && state.deck.sessionReviewed % 10 === 0) {
+          showToast(`Nice pace — ${state.deck.sessionReviewed} prompts reviewed!`);
+        }
+
+        if (state.syncUrl) {
+          void postToSheet({
+            type: "vote",
+            promptId: prompt.id,
+            reviewerId: state.reviewerId,
+            reviewerName: state.reviewerName || "Teammate",
+            vote: updated.vote,
+            tags: updated.tags,
+            note: updated.note,
+          });
+        }
+      } else if (action === "skip") {
+        state.deck.skippedIds.push(prompt.id);
+      }
+
+      state.deck.index += 1;
+      state.deck.feedbackOpen = false;
+      state.deck.followUpsOpen = false;
+      state.deck.animating = false;
+
+      renderStatsAndCounts();
+      renderDeck();
+    }, delay);
+  }
+
+  function undoDeckDecision() {
+    if (state.deck.animating || state.deck.history.length === 0) return;
+    const last = state.deck.history.pop();
+    if (!last) return;
+
+    state.deck.index = last.prevIndex;
+    state.deck.feedbackOpen = false;
+    state.deck.followUpsOpen = false;
+    state.deck.loadedPromptId = "";
+
+    if (last.action === "skip") {
+      const skipIdx = state.deck.skippedIds.lastIndexOf(last.promptId);
+      if (skipIdx !== -1) state.deck.skippedIds.splice(skipIdx, 1);
+    } else if (last.action === "up" || last.action === "down") {
+      if (last.prevVoteRec) {
+        state.myVotes[last.promptId] = last.prevVoteRec;
+      } else {
+        delete state.myVotes[last.promptId];
+      }
+      saveJson(STORAGE_KEYS.myVotes, state.myVotes);
+
+      state.deck.sessionReviewed = Math.max(0, state.deck.sessionReviewed - 1);
+      if (last.action === "up") {
+        state.deck.sessionKept = Math.max(0, state.deck.sessionKept - 1);
+      } else {
+        state.deck.sessionFlagged = Math.max(0, state.deck.sessionFlagged - 1);
+      }
+      if (last.hadNewNote) {
+        state.deck.sessionNoted = Math.max(0, state.deck.sessionNoted - 1);
+      }
+
+      if (state.syncUrl) {
+        const restored = last.prevVoteRec || { vote: "", tags: [], note: "" };
+        void postToSheet({
+          type: "vote",
+          promptId: last.promptId,
+          reviewerId: state.reviewerId,
+          reviewerName: state.reviewerName || "Teammate",
+          vote: restored.vote || "",
+          tags: restored.tags || [],
+          note: restored.note || "",
+        });
+      }
+    }
+
+    renderStatsAndCounts();
+    renderDeck();
+    showToast("Undid last card");
   }
 
   // ========================================================================
