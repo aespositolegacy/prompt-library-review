@@ -631,10 +631,12 @@ button {
 }
 
 .cat-dot--childhood { background: var(--gold-400); }
+.cat-dot--school { background: #5a87b8; }
 .cat-dot--love { background: var(--coral-400); }
 .cat-dot--work { background: var(--navy-400); }
 .cat-dot--values { background: var(--seafoam-400); }
 .cat-dot--advice { background: var(--warm-500); }
+.cat-dot--photos { background: #c5844a; }
 .cat-dot--custom { background: var(--gold-700); }
 
 /* ==========================================================================
@@ -786,10 +788,12 @@ button {
 }
 
 .badge--cat-childhood { background: var(--gold-100); color: var(--gold-900); }
+.badge--cat-school { background: #e3eef9; color: #1f4469; }
 .badge--cat-love { background: var(--coral-100); color: var(--coral-700); }
 .badge--cat-work { background: var(--navy-100); color: var(--navy-700); }
 .badge--cat-values { background: var(--seafoam-100); color: var(--seafoam-900); }
 .badge--cat-advice { background: var(--warm-200); color: var(--warm-800); }
+.badge--cat-photos { background: #f6e7d8; color: #7a4618; }
 .badge--cat-custom { background: #efe8d8; color: var(--gold-900); }
 
 .badge--source {
@@ -872,10 +876,92 @@ button {
   color: var(--gold-900);
 }
 
+.inline-action.has-variant {
+  background: var(--navy-50);
+  border-color: var(--navy-200);
+  color: var(--navy-700);
+}
+
+.inline-action.has-variant:hover {
+  background: var(--navy-100);
+}
+
 .prompt-id-tag {
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--warm-400);
+}
+
+/* Expandable Editorial Companion (Alternate Wording & Adaptive Follow-Ups) */
+.editorial-panel {
+  margin-top: 12px;
+  padding: 14px 16px;
+  background: var(--navy-50);
+  border: 1px solid var(--navy-200);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.variant-box {
+  background: #ffffff;
+  border: 1px solid var(--navy-200);
+  border-radius: var(--radius-sm);
+  padding: 11px 13px;
+}
+
+.variant-question {
+  margin: 4px 0 4px;
+  font-family: var(--font-serif-display);
+  font-size: 17px;
+  line-height: 1.35;
+  color: var(--navy-900);
+}
+
+.variant-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--warm-500);
+}
+
+.followup-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.followup-item {
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 11px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--warm-900);
+}
+
+.followup-cond {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--navy-600);
+  margin-bottom: 2px;
+}
+
+.followup-q {
+  font-family: var(--font-serif-body);
+  color: var(--navy-900);
+}
+
+.followup-caption {
+  margin: 0;
+  font-size: 12px;
+  color: var(--warm-500);
+  font-style: italic;
 }
 
 /* Expandable Feedback Drawer */

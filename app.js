@@ -51,6 +51,7 @@
     search: "",
     sort: "default",
     openDrawers: new Set(),
+    openFollowUps: new Set(),
     pollTimer: null,
   };
 
@@ -805,7 +806,7 @@
 
     const question = questionEl.value.trim();
     const hint = hintEl.value.trim();
-    const category = categoryEl.value || "custom";
+    const category = categoryEl.value || "childhood";
     const bookType = bookTypeEl.value || "core";
     const authorName = authorEl.value.trim() || state.reviewerName || "Teammate";
 
@@ -855,7 +856,7 @@
     closeModal("add-modal");
 
     // Switch to Team Suggestions or keep All so user immediately sees it
-    if (state.view === "core" || state.view === "archetype") {
+    if (state.view === "core" || state.view === "archetype" || state.view === "editorial") {
       state.view = "team";
     }
     state.category = "all";
@@ -906,9 +907,14 @@
       if (state.bookType !== "all" && p.bookType !== state.bookType) return false;
 
       if (query) {
+        const followUpText = Array.isArray(p.followUps)
+          ? p.followUps.map((f) => `${f.condition} ${f.question}`).join(" ")
+          : "";
         const hay = [
           p.question,
           p.hint,
+          p.proposedVariant || "",
+          followUpText,
           p.authorName,
           CATEGORY_MAP.get(p.category) || "",
           BOOK_TYPE_MAP.get(p.bookType) || "",
@@ -1168,6 +1174,14 @@
         const bookLabel = BOOK_TYPE_MAP.get(p.bookType) || "Core Library";
         const isDrawerOpen = state.openDrawers.has(p.id);
 
+        const hasVariant = Boolean(p.proposedVariant);
+        const followUps = Array.isArray(p.followUps) ? p.followUps : [];
+        const hasEditorialCompanion = hasVariant || followUps.length > 0;
+        const isFollowUpOpen = state.openFollowUps.has(p.id);
+        const followUpBtnLabel = hasVariant
+          ? "Alt wording & follow-ups"
+          : `Follow-ups (${followUps.length})`;
+
         const hasDraft = Object.prototype.hasOwnProperty.call(state.noteDrafts, p.id);
         const textareaValue = hasDraft ? state.noteDrafts[p.id] : stats.myNote;
         const isPendingUpload = Object.prototype.hasOwnProperty.call(
@@ -1292,9 +1306,69 @@
                       </svg>
                       <span>${escapeHtml(noteBtnLabel)}</span>
                     </button>
+                    ${
+                      hasEditorialCompanion
+                        ? `
+                          <button
+                            type="button"
+                            class="inline-action ${hasVariant ? "has-variant" : ""}"
+                            data-action="toggle-followups"
+                            data-id="${escapeHtml(p.id)}"
+                            aria-expanded="${isFollowUpOpen ? "true" : "false"}"
+                          >
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <path d="M12 3l1.9 4.6L19 9.5l-4.6 1.9L12 16l-1.9-4.6L5 9.5l4.6-1.9L12 3z" />
+                            </svg>
+                            <span>${escapeHtml(followUpBtnLabel)}</span>
+                          </button>
+                        `
+                        : ""
+                    }
                   </div>
                   <span class="prompt-id-tag">${escapeHtml(p.id)}</span>
                 </div>
+
+                ${
+                  hasEditorialCompanion
+                    ? `
+                      <div class="editorial-panel" ${isFollowUpOpen ? "" : "hidden"}>
+                        ${
+                          hasVariant
+                            ? `
+                              <div class="variant-box">
+                                <p class="drawer-label">Suggested alternate wording</p>
+                                <p class="variant-question">${escapeHtml(p.proposedVariant)}</p>
+                                <p class="variant-note">Compare against the current wording above — mention which you prefer in your notes.</p>
+                              </div>
+                            `
+                            : ""
+                        }
+                        ${
+                          followUps.length > 0
+                            ? `
+                              <div>
+                                <p class="drawer-label">Adaptive follow-up examples</p>
+                                <ul class="followup-list">
+                                  ${followUps
+                                    .map(
+                                      (f) => `
+                                        <li class="followup-item">
+                                          ${f.condition ? `<span class="followup-cond">${escapeHtml(f.condition)}</span>` : ""}
+                                          <span class="followup-q">${escapeHtml(f.question)}</span>
+                                        </li>
+                                      `
+                                    )
+                                    .join("")}
+                                </ul>
+                              </div>
+                              <p class="followup-caption">Examples only — ask one at a time based on what the storyteller actually shares.</p>
+                            `
+                            : ""
+                        }
+                      </div>
+                    `
+                    : ""
+                }
 
                 <div class="note-drawer" ${isDrawerOpen ? "" : "hidden"}>
                   <div>
@@ -1434,6 +1508,14 @@
         category: CATEGORY_MAP.get(p.category) || p.category,
         question: p.question,
         hint: p.hint || "",
+        proposedVariant: p.proposedVariant || "",
+        followUps: Array.isArray(p.followUps)
+          ? p.followUps
+              .map((f) =>
+                f.condition ? `${f.condition}: ${f.question}` : f.question
+              )
+              .join(" | ")
+          : "",
         author: p.authorName || "Default app library",
         upvotes: s.up,
         flags: s.down,
@@ -1519,6 +1601,8 @@
       "Category",
       "Question",
       "Hint",
+      "Proposed Alternate Wording",
+      "Follow-up Examples",
       "Author",
       "Upvotes",
       "Flags",
@@ -1537,6 +1621,8 @@
           r.category,
           r.question,
           r.hint,
+          r.proposedVariant,
+          r.followUps,
           r.author,
           r.upvotes,
           r.flags,
@@ -1596,7 +1682,7 @@
           id: String(item.id || `imported-${idx + 1}`),
           source: item.source === "archetype" ? "archetype" : "core",
           bookType: BOOK_TYPE_MAP.has(item.bookType) ? item.bookType : "core",
-          category: CATEGORY_MAP.has(item.category) ? item.category : "custom",
+          category: CATEGORY_MAP.has(item.category) ? item.category : "childhood",
           question: String(item.question || "").trim(),
           hint: String(item.hint || "").trim(),
         }))
@@ -1843,6 +1929,10 @@
       } else if (action === "toggle-drawer" && id) {
         if (state.openDrawers.has(id)) state.openDrawers.delete(id);
         else state.openDrawers.add(id);
+        renderPromptList();
+      } else if (action === "toggle-followups" && id) {
+        if (state.openFollowUps.has(id)) state.openFollowUps.delete(id);
+        else state.openFollowUps.add(id);
         renderPromptList();
       } else if (action === "toggle-tag" && id) {
         if (!state.reviewerName) {

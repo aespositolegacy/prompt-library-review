@@ -6,12 +6,14 @@ Standalone editorial prototype for internal teams to vote on, annotate, and sugg
 
 ## What’s included by default
 
-- **22 Core Library prompts** from `LivingLegacies/src/lib/mock-data.ts` (`Childhood`, `Love & family`, `Work & purpose`, `Values`, `Advice`)
-- **28 Book-Type starter prompts** from `LivingLegacies/src/lib/starter-ideas.ts` across all 9 book types (`Parent's story`, `Grandparent's story`, `Baby book`, `Graduation book`, `Family recipes`, `My own story`, `Memorial book`, `Birthday book`, `Milestone book`)
-- **101 Curated Journey Draft prompts** from `living-legacies-all-journeys-review.md` under the **New journey drafts** tab (including `School year`, `Anniversary`, and `Photo stories`)
+- **159 Default Prompts** organized across **7 categories** (`Early childhood`, `School years`, `Love & family`, `Work & purpose`, `Values`, `Advice`, and `Photo stories`):
+  - **22 Core Library prompts** from `LivingLegacies/src/lib/mock-data.ts`
+  - **28 Book-Type starter prompts** from `LivingLegacies/src/lib/starter-ideas.ts` across all 9 book types (`Parent's story`, `Grandparent's story`, `Baby book`, `Graduation book`, `Family recipes`, `My own story`, `Memorial book`, `Birthday book`, `Milestone book`)
+  - **109 Curated Journey Draft & Candidate prompts** under the **New journey drafts** tab (including `School year`, `Anniversary`, and `Photo stories`)
+- **Alternate Wording & Adaptive Follow-Up Examples** expandable directly on each prompt card (27 proposed alternate wordings for side-by-side comparison + 2 conditional follow-up examples on every default prompt)
 - **One-click Upvote / Flag** with quick editorial tags, local-first note drafts, and suggested rewrite notes
 - **Add a Story Prompt** form for adding new ideas
-- **CSV / JSON Export & Slack Summary** for editorial review meetings
+- **CSV / JSON Export & Slack Summary** (including alternate wordings and follow-ups) for editorial review meetings
 
 ## Editorial Prompt Curation Rules
 
