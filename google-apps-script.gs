@@ -192,7 +192,7 @@ function buildState_(ss, currentReviewerId) {
     customPrompts.push({
       id: pId,
       source: "team",
-      category: String(prow[2] || "custom").trim() || "custom",
+      category: String(prow[2] || "childhood").trim() || "childhood",
       bookType: String(prow[3] || "core").trim() || "core",
       question: question,
       hint: String(prow[5] || "").trim(),
@@ -311,7 +311,7 @@ function doPost(e) {
 
     if (type === "add_prompt") {
       var id = clampText_(body.id, 120) || "team-" + new Date().getTime();
-      var category = clampText_(body.category, 40) || "custom";
+      var category = clampText_(body.category, 40) || "childhood";
       var bookType = clampText_(body.bookType, 40) || "core";
       var question = clampText_(body.question, 320);
       var hint = clampText_(body.hint, 320);
