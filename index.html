@@ -20,7 +20,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Text:ital@0;1&family=PT+Serif:ital@0;1&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=11" />
+    <link rel="stylesheet" href="styles.css?v=12" />
   </head>
   <body>
     <header class="site-header">
@@ -309,14 +309,30 @@
             </div>
 
             <div class="field">
-              <label for="new-author" class="field-label">Your name</label>
-              <input
-                type="text"
-                id="new-author"
-                class="text-input"
-                maxlength="60"
-                placeholder="e.g. Antonio, Sarah, Editorial"
-              />
+              <span class="field-label">Your name</span>
+              <div id="add-author-existing-wrap" class="author-picker-wrap" hidden>
+                <span class="field-help">
+                  Choose your existing profile so we don’t create a duplicate:
+                </span>
+                <div
+                  id="add-author-picker-list"
+                  class="author-chip-list"
+                  role="group"
+                  aria-label="Choose an existing reviewer profile"
+                ></div>
+              </div>
+              <div class="author-new-wrap">
+                <label for="new-author" class="sr-only">Or enter a new name</label>
+                <input
+                  type="text"
+                  id="new-author"
+                  class="text-input"
+                  maxlength="60"
+                  autocomplete="name"
+                  placeholder="Not listed above? Enter your name..."
+                />
+              </div>
+              <div id="add-author-match-hint" class="duplicate-hint" hidden></div>
             </div>
           </div>
 
@@ -341,8 +357,8 @@
           <div>
             <h2 id="reviewer-modal-title">Who’s reviewing today?</h2>
             <p id="reviewer-modal-subtitle">
-              Choose your name or add yourself so your votes, notes, and prompt ideas stay
-              in sync across devices.
+              Choose your existing name below so your votes, notes, and prompt ideas stay
+              in sync across devices without creating duplicate profiles.
             </p>
           </div>
           <button type="button" id="reviewer-close-btn" class="modal-close" data-close-modal="reviewer-modal" aria-label="Close">
@@ -362,7 +378,7 @@
             </div>
 
             <div id="reviewer-divider" class="reviewer-divider" hidden>
-              <span>or add yourself</span>
+              <span>not listed yet?</span>
             </div>
 
             <div class="field">
@@ -377,8 +393,9 @@
                 autocomplete="name"
                 placeholder="e.g. Antonio, Sarah, Jordan"
               />
+              <div id="reviewer-match-hint" class="duplicate-hint" hidden></div>
               <span class="field-help">
-                Use the same name on your phone or laptop to automatically sync your votes.
+                If your name is already listed above, tap it instead of adding a new one.
               </span>
             </div>
           </div>
@@ -543,8 +560,8 @@
 
     <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
 
-    <script src="prompts-data.js?v=11"></script>
-    <script src="config.js?v=11"></script>
-    <script src="app.js?v=11"></script>
+    <script src="prompts-data.js?v=12"></script>
+    <script src="config.js?v=12"></script>
+    <script src="app.js?v=12"></script>
   </body>
 </html>

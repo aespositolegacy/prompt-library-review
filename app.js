@@ -52,6 +52,8 @@
     sort: "default",
     openDrawers: new Set(),
     openFollowUps: new Set(),
+    addModalAuthorId: "",
+    addModalAuthorName: "",
     pollTimer: null,
   };
 
@@ -94,6 +96,13 @@
     } catch {
       // Ignore storage errors
     }
+  }
+
+  function normalizeReviewerName(name) {
+    return String(name || "")
+      .trim()
+      .replace(/\s+/g, " ")
+      .toLowerCase();
   }
 
   function makePersonId(name) {
@@ -287,26 +296,39 @@
   // ========================================================================
 
   function getKnownReviewers() {
-    const byId = new Map();
+    const byName = new Map();
 
-    function addEntry(id, name, voteCount) {
-      const cleanName = String(name || "").trim();
-      const cleanId = String(id || "").trim() || makePersonId(cleanName);
-      if (!cleanId || !cleanName) return;
-      if (cleanName.toLowerCase() === "teammate" || cleanName.toLowerCase() === "anonymous") {
+    function addEntry(id, name, voteCount, priority) {
+      const cleanName = String(name || "")
+        .trim()
+        .replace(/\s+/g, " ");
+      const nameKey = normalizeReviewerName(cleanName);
+      if (!nameKey || nameKey === "teammate" || nameKey === "anonymous") {
         return;
       }
-      const existing = byId.get(cleanId);
+      const explicitId = String(id || "").trim();
+      const cleanId = explicitId || makePersonId(cleanName);
+      if (!cleanId) return;
+
+      const prio = Number(priority) || 1;
+      const votes = Number(voteCount) || 0;
+      const existing = byName.get(nameKey);
+
       if (!existing) {
-        byId.set(cleanId, {
+        byName.set(nameKey, {
           id: cleanId,
           name: cleanName,
-          voteCount: Number(voteCount) || 0,
+          voteCount: votes,
+          _priority: prio,
         });
       } else {
-        if (cleanName && existing.name === "Teammate") existing.name = cleanName;
-        if (Number(voteCount) > existing.voteCount) {
-          existing.voteCount = Number(voteCount);
+        // Keep the canonical server ID (e.g., an active vote ID) over synthesized fallback IDs
+        if (prio > existing._priority && explicitId) {
+          existing.id = explicitId;
+          existing._priority = prio;
+        }
+        if (votes > existing.voteCount) {
+          existing.voteCount = votes;
         }
       }
     }
@@ -314,7 +336,7 @@
     if (state.remoteState) {
       if (Array.isArray(state.remoteState.reviewers)) {
         for (const r of state.remoteState.reviewers) {
-          addEntry(r.id, r.name, r.voteCount);
+          addEntry(r.id, r.name, r.voteCount, 3);
         }
       }
       // Fallback: derive people from notes & custom prompts even on v1 Apps Script
@@ -322,41 +344,63 @@
       for (const v of Object.values(votes)) {
         if (v && Array.isArray(v.notes)) {
           for (const n of v.notes) {
-            addEntry(n.reviewerId, n.reviewerName, 0);
+            addEntry(n.reviewerId, n.reviewerName, 0, n.reviewerId ? 3 : 1);
           }
         }
       }
       const customPrompts = state.remoteState.customPrompts || [];
       for (const p of customPrompts) {
-        addEntry(p.reviewerId, p.authorName, 0);
-      }
-    }
-
-    if (Array.isArray(state.localKnownReviewers)) {
-      for (const r of state.localKnownReviewers) {
-        addEntry(r.id, r.name, r.voteCount || 0);
+        addEntry(p.reviewerId, p.authorName, 0, p.reviewerId ? 2 : 1);
       }
     }
 
     if (state.reviewerName && state.reviewerId) {
-      addEntry(state.reviewerId, state.reviewerName, 0);
+      addEntry(state.reviewerId, state.reviewerName, 0, 2);
     }
 
-    return Array.from(byId.values()).sort((a, b) =>
-      a.name.toLowerCase().localeCompare(b.name.toLowerCase())
-    );
+    if (Array.isArray(state.localKnownReviewers)) {
+      for (const r of state.localKnownReviewers) {
+        addEntry(r.id, r.name, r.voteCount || 0, 1);
+      }
+    }
+
+    return Array.from(byName.values())
+      .map(({ id, name, voteCount }) => ({ id, name, voteCount }))
+      .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  }
+
+  function findReviewerMatches(rawInput) {
+    const q = normalizeReviewerName(rawInput);
+    if (!q) return { exact: null, partial: [] };
+    const reviewers = getKnownReviewers();
+    const exact =
+      reviewers.find((r) => normalizeReviewerName(r.name) === q) || null;
+    if (exact) return { exact, partial: [exact] };
+    if (q.length < 2) return { exact: null, partial: [] };
+    const partial = reviewers.filter((r) => {
+      const rn = normalizeReviewerName(r.name);
+      return rn.includes(q) || q.includes(rn);
+    });
+    return { exact: null, partial };
   }
 
   function rememberLocalReviewer(id, name) {
-    if (!id || !name) return;
+    const cleanName = String(name || "")
+      .trim()
+      .replace(/\s+/g, " ");
+    const nameKey = normalizeReviewerName(cleanName);
+    if (!id || !nameKey) return;
     const list = Array.isArray(state.localKnownReviewers)
       ? [...state.localKnownReviewers]
       : [];
-    const idx = list.findIndex((r) => r.id === id);
+    const idx = list.findIndex(
+      (r) => r.id === id || normalizeReviewerName(r.name) === nameKey
+    );
     if (idx === -1) {
-      list.push({ id, name });
+      list.push({ id, name: cleanName });
     } else {
-      list[idx].name = name;
+      list[idx].id = id;
+      list[idx].name = cleanName;
     }
     state.localKnownReviewers = list;
     saveJson(STORAGE_KEYS.knownReviewers, list);
@@ -400,6 +444,7 @@
       state.syncStatus = "local";
       updateSyncUI();
       renderReviewerPicker();
+      renderAddAuthorPicker();
       return false;
     }
 
@@ -426,6 +471,7 @@
       state.syncStatus = "synced";
       updateSyncUI();
       renderReviewerPicker();
+      renderAddAuthorPicker();
 
       // Never wipe/rebuild the prompt list DOM while the reviewer is actively typing a note
       if (quiet && isTypingInPromptList()) {
@@ -449,6 +495,7 @@
       state.syncStatus = "error";
       updateSyncUI();
       renderReviewerPicker();
+      renderAddAuthorPicker();
       if (!quiet) {
         showToast("Could not reach Google Sheet — working locally");
       }
@@ -542,6 +589,7 @@
           renderAll();
         }
         renderReviewerPicker();
+        renderAddAuthorPicker();
         return data;
       }
       if (!opts.ignoreUnsupported) {
@@ -565,14 +613,17 @@
   }
 
   async function selectReviewer(id, name, options) {
-    const cleanName = String(name || "").trim();
-    if (!cleanName) return;
+    const cleanName = String(name || "")
+      .trim()
+      .replace(/\s+/g, " ");
+    const normName = normalizeReviewerName(cleanName);
+    if (!normName) return;
 
     const existingList = getKnownReviewers();
     const matched = existingList.find(
       (r) =>
         (id && r.id === id) ||
-        r.name.toLowerCase() === cleanName.toLowerCase()
+        normalizeReviewerName(r.name) === normName
     );
 
     const finalId = matched ? matched.id : id || makePersonId(cleanName);
@@ -594,11 +645,13 @@
       saveJson(STORAGE_KEYS.pendingUploads, {});
     }
 
+    const opts = options || {};
     updateReviewerUI();
-    closeModal("reviewer-modal", true);
+    if (!opts.skipClose) {
+      closeModal("reviewer-modal", true);
+    }
     renderAll();
 
-    const opts = options || {};
     if (state.syncUrl) {
       if (!matched && !opts.skipRegister) {
         const registered = await postToSheet(
@@ -629,11 +682,13 @@
       }
     }
 
-    const syncedCount = Object.values(state.myVotes).filter((v) => v && v.vote).length;
-    if (matched && syncedCount > 0) {
-      showToast(`Welcome back, ${finalName} — synced ${syncedCount} ${syncedCount === 1 ? "vote" : "votes"}`);
-    } else {
-      showToast(`Reviewing as ${finalName}`);
+    if (!opts.quietToast) {
+      const syncedCount = Object.values(state.myVotes).filter((v) => v && v.vote).length;
+      if (matched && syncedCount > 0) {
+        showToast(`Welcome back, ${finalName} — synced ${syncedCount} ${syncedCount === 1 ? "vote" : "votes"}`);
+      } else {
+        showToast(`Reviewing as ${finalName}`);
+      }
     }
   }
 
@@ -808,18 +863,58 @@
     const hint = hintEl.value.trim();
     const category = categoryEl.value || "childhood";
     const bookType = bookTypeEl.value || "core";
-    const authorName = authorEl.value.trim() || state.reviewerName || "Teammate";
+    const typedAuthor = authorEl.value.trim().replace(/\s+/g, " ");
 
     if (!question) {
       questionEl.focus();
       return;
     }
 
-    if (authorEl.value.trim() && authorEl.value.trim() !== state.reviewerName) {
-      state.reviewerName = authorEl.value.trim();
-      saveString(STORAGE_KEYS.reviewerName, state.reviewerName);
+    // Resolve author against existing profiles first so we never create a duplicate profile
+    let chosenId = "";
+    let chosenName = "";
+    if (typedAuthor) {
+      const { exact } = findReviewerMatches(typedAuthor);
+      if (exact) {
+        chosenId = exact.id;
+        chosenName = exact.name;
+      } else {
+        chosenId = makePersonId(typedAuthor);
+        chosenName = typedAuthor;
+      }
+    } else if (state.addModalAuthorId && state.addModalAuthorName) {
+      chosenId = state.addModalAuthorId;
+      chosenName = state.addModalAuthorName;
+    } else if (state.reviewerId && state.reviewerName) {
+      chosenId = state.reviewerId;
+      chosenName = state.reviewerName;
+    }
+
+    if (!chosenName || !chosenId) {
+      showToast("Please choose your existing name or enter a new one");
+      authorEl.focus();
+      return;
+    }
+
+    const switchingProfile = chosenId !== state.reviewerId;
+    if (switchingProfile || chosenName !== state.reviewerName) {
+      state.reviewerId = chosenId;
+      state.reviewerName = chosenName;
+      saveString(STORAGE_KEYS.reviewerId, chosenId);
+      saveString(STORAGE_KEYS.reviewerName, chosenName);
+      rememberLocalReviewer(chosenId, chosenName);
+      if (switchingProfile) {
+        state.myVotes = {};
+        state.noteDrafts = {};
+        state.pendingUploads = {};
+        saveJson(STORAGE_KEYS.myVotes, {});
+        saveJson(STORAGE_KEYS.noteDrafts, {});
+        saveJson(STORAGE_KEYS.pendingUploads, {});
+      }
       updateReviewerUI();
     }
+
+    const authorName = chosenName;
 
     const id =
       "team-" +
@@ -835,6 +930,7 @@
       question,
       hint,
       authorName,
+      reviewerId: chosenId,
       createdAt: new Date().toISOString(),
     };
 
@@ -852,6 +948,7 @@
 
     questionEl.value = "";
     hintEl.value = "";
+    authorEl.value = "";
     document.getElementById("question-char-count").textContent = "0";
     closeModal("add-modal");
 
@@ -870,7 +967,7 @@
     }
 
     renderAll();
-    showToast("Prompt added to the board");
+    showToast(`Prompt added as ${authorName}`);
 
     if (state.syncUrl) {
       void postToSheet({
@@ -881,7 +978,7 @@
         question: newPrompt.question,
         hint: newPrompt.hint,
         authorName: newPrompt.authorName,
-        reviewerId: state.reviewerId,
+        reviewerId: chosenId,
       });
     }
   }
@@ -1707,6 +1804,57 @@
   // Modals & Event Wiring
   // ========================================================================
 
+  function updateReviewerMatchFeedback() {
+    const input = document.getElementById("reviewer-name-input");
+    const listEl = document.getElementById("reviewer-picker-list");
+    const hintEl = document.getElementById("reviewer-match-hint");
+    if (!input || !listEl || !hintEl) return;
+
+    const typed = input.value.trim();
+    const { exact, partial } = findReviewerMatches(typed);
+    const matchIds = new Set(partial.map((r) => r.id));
+    const hasFilterQuery = normalizeReviewerName(typed).length >= 2;
+
+    listEl.querySelectorAll("[data-pick-reviewer-id]").forEach((btn) => {
+      const id = btn.dataset.pickReviewerId;
+      const isMatch = matchIds.has(id);
+      btn.classList.toggle("is-match", isMatch);
+      btn.classList.toggle("is-dimmed", hasFilterQuery && matchIds.size > 0 && !isMatch);
+    });
+
+    if (exact) {
+      hintEl.hidden = false;
+      hintEl.innerHTML = `
+        <span><strong>${escapeHtml(exact.name)}</strong> already has a profile — use it so we don’t create a duplicate.</span>
+        <button
+          type="button"
+          class="duplicate-hint-btn"
+          data-use-reviewer-id="${escapeHtml(exact.id)}"
+          data-use-reviewer-name="${escapeHtml(exact.name)}"
+        >
+          Use ${escapeHtml(exact.name)}
+        </button>
+      `;
+    } else if (partial.length > 0) {
+      const first = partial[0];
+      hintEl.hidden = false;
+      hintEl.innerHTML = `
+        <span>Already listed? Choose <strong>${escapeHtml(first.name)}</strong> instead of creating a second profile.</span>
+        <button
+          type="button"
+          class="duplicate-hint-btn"
+          data-use-reviewer-id="${escapeHtml(first.id)}"
+          data-use-reviewer-name="${escapeHtml(first.name)}"
+        >
+          Use ${escapeHtml(first.name)}
+        </button>
+      `;
+    } else {
+      hintEl.hidden = true;
+      hintEl.innerHTML = "";
+    }
+  }
+
   function renderReviewerPicker() {
     const loadingEl = document.getElementById("reviewer-picker-loading");
     const sectionEl = document.getElementById("existing-reviewers-section");
@@ -1732,8 +1880,8 @@
     }
     if (subtitleEl) {
       subtitleEl.textContent = isRequiredGate
-        ? "Choose your name or add yourself so your votes, notes, and prompt ideas stay in sync across devices."
-        : "Pick another person or add a new name to sync their votes on this device.";
+        ? "Choose your existing name below so your votes, notes, and prompt ideas stay in sync across devices without creating duplicate profiles."
+        : "Pick an existing profile below—or only add a new name if you’re not listed yet.";
     }
     if (submitBtn) {
       submitBtn.textContent = isRequiredGate ? "Start reviewing" : "Switch name";
@@ -1754,7 +1902,10 @@
 
       listEl.innerHTML = reviewers
         .map((r) => {
-          const isCurrent = r.id === state.reviewerId && Boolean(state.reviewerName);
+          const isCurrent =
+            Boolean(state.reviewerName) &&
+            (r.id === state.reviewerId ||
+              normalizeReviewerName(r.name) === normalizeReviewerName(state.reviewerName));
           const sub = isCurrent
             ? "Currently selected"
             : r.voteCount > 0
@@ -1782,6 +1933,115 @@
       if (inputLabelEl) inputLabelEl.textContent = "Your name";
       listEl.innerHTML = "";
     }
+
+    updateReviewerMatchFeedback();
+  }
+
+  function updateAddAuthorMatchFeedback() {
+    const input = document.getElementById("new-author");
+    const listEl = document.getElementById("add-author-picker-list");
+    const hintEl = document.getElementById("add-author-match-hint");
+    if (!input || !listEl || !hintEl) return;
+
+    const typed = input.value.trim();
+    const { exact, partial } = findReviewerMatches(typed);
+    const matchIds = new Set(partial.map((r) => r.id));
+    const hasFilterQuery = normalizeReviewerName(typed).length >= 2;
+
+    listEl.querySelectorAll("[data-pick-author-id]").forEach((btn) => {
+      const id = btn.dataset.pickAuthorId;
+      const isMatch = matchIds.has(id);
+      const isSelected = !typed && id === state.addModalAuthorId;
+      btn.classList.toggle("is-selected", isSelected);
+      btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
+      btn.classList.toggle("is-match", isMatch);
+      btn.classList.toggle("is-dimmed", hasFilterQuery && matchIds.size > 0 && !isMatch);
+    });
+
+    if (exact) {
+      hintEl.hidden = false;
+      hintEl.innerHTML = `
+        <span><strong>${escapeHtml(exact.name)}</strong> is already on the list — we’ll use their existing profile.</span>
+        <button
+          type="button"
+          class="duplicate-hint-btn"
+          data-use-author-id="${escapeHtml(exact.id)}"
+          data-use-author-name="${escapeHtml(exact.name)}"
+        >
+          Select ${escapeHtml(exact.name)}
+        </button>
+      `;
+    } else if (partial.length > 0) {
+      const first = partial[0];
+      hintEl.hidden = false;
+      hintEl.innerHTML = `
+        <span>Already listed? Pick <strong>${escapeHtml(first.name)}</strong> above to avoid creating a duplicate profile.</span>
+        <button
+          type="button"
+          class="duplicate-hint-btn"
+          data-use-author-id="${escapeHtml(first.id)}"
+          data-use-author-name="${escapeHtml(first.name)}"
+        >
+          Select ${escapeHtml(first.name)}
+        </button>
+      `;
+    } else {
+      hintEl.hidden = true;
+      hintEl.innerHTML = "";
+    }
+  }
+
+  function renderAddAuthorPicker() {
+    const wrapEl = document.getElementById("add-author-existing-wrap");
+    const listEl = document.getElementById("add-author-picker-list");
+    const input = document.getElementById("new-author");
+    if (!wrapEl || !listEl || !input) return;
+
+    const reviewers = getKnownReviewers();
+    if (reviewers.length === 0) {
+      wrapEl.hidden = true;
+      listEl.innerHTML = "";
+      input.placeholder = "e.g. Antonio, Sarah, Jordan";
+      updateAddAuthorMatchFeedback();
+      return;
+    }
+
+    // Ensure selected author aligns with a known profile when possible
+    if (!state.addModalAuthorId && state.reviewerName) {
+      const current = reviewers.find(
+        (r) =>
+          r.id === state.reviewerId ||
+          normalizeReviewerName(r.name) === normalizeReviewerName(state.reviewerName)
+      );
+      if (current) {
+        state.addModalAuthorId = current.id;
+        state.addModalAuthorName = current.name;
+      }
+    }
+
+    wrapEl.hidden = false;
+    input.placeholder = "Not listed above? Enter a new name...";
+
+    const typed = input.value.trim();
+    listEl.innerHTML = reviewers
+      .map((r) => {
+        const isSelected = !typed && r.id === state.addModalAuthorId;
+        return `
+          <button
+            type="button"
+            class="author-chip ${isSelected ? "is-selected" : ""}"
+            data-pick-author-id="${escapeHtml(r.id)}"
+            data-pick-author-name="${escapeHtml(r.name)}"
+            aria-pressed="${isSelected ? "true" : "false"}"
+          >
+            <span class="author-chip-avatar" aria-hidden="true">${escapeHtml(getInitials(r.name))}</span>
+            <span>${escapeHtml(r.name)}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    updateAddAuthorMatchFeedback();
   }
 
   function openModal(id) {
@@ -1796,15 +2056,24 @@
       document.getElementById("sync-url-input").value = state.syncUrl || "";
       updateSyncUI();
     } else if (id === "reviewer-modal") {
-      renderReviewerPicker();
       const input = document.getElementById("reviewer-name-input");
       input.value = "";
+      renderReviewerPicker();
       window.setTimeout(() => input.focus(), 40);
     } else if (id === "add-modal") {
       const authorInput = document.getElementById("new-author");
-      if (state.reviewerName) {
-        authorInput.value = state.reviewerName;
-      }
+      authorInput.value = "";
+      const reviewers = getKnownReviewers();
+      const matched = state.reviewerName
+        ? reviewers.find(
+            (r) =>
+              r.id === state.reviewerId ||
+              normalizeReviewerName(r.name) === normalizeReviewerName(state.reviewerName)
+          )
+        : null;
+      state.addModalAuthorId = matched ? matched.id : state.reviewerId || "";
+      state.addModalAuthorName = matched ? matched.name : state.reviewerName || "";
+      renderAddAuthorPicker();
       window.setTimeout(() => document.getElementById("new-question").focus(), 40);
     }
   }
@@ -2019,6 +2288,37 @@
       );
     });
 
+    // Add prompt modal: existing profile chip click
+    document
+      .getElementById("add-author-picker-list")
+      .addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-pick-author-id]");
+        if (!btn) return;
+        state.addModalAuthorId = btn.dataset.pickAuthorId || "";
+        state.addModalAuthorName = btn.dataset.pickAuthorName || "";
+        const authorInput = document.getElementById("new-author");
+        if (authorInput) authorInput.value = "";
+        renderAddAuthorPicker();
+      });
+
+    // Add prompt modal: live duplicate-profile detection while typing a new name
+    document
+      .getElementById("new-author")
+      .addEventListener("input", updateAddAuthorMatchFeedback);
+
+    // Add prompt modal: quick-select button inside duplicate hint
+    document
+      .getElementById("add-author-match-hint")
+      .addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-use-author-id]");
+        if (!btn) return;
+        state.addModalAuthorId = btn.dataset.useAuthorId || "";
+        state.addModalAuthorName = btn.dataset.useAuthorName || "";
+        const authorInput = document.getElementById("new-author");
+        if (authorInput) authorInput.value = "";
+        renderAddAuthorPicker();
+      });
+
     // Reviewer picker card click (delegated)
     document
       .getElementById("reviewer-picker-list")
@@ -2027,6 +2327,22 @@
         if (!btn) return;
         const pickedId = btn.dataset.pickReviewerId;
         const pickedName = btn.dataset.pickReviewerName;
+        void selectReviewer(pickedId, pickedName);
+      });
+
+    // Reviewer modal: live duplicate-profile detection while typing
+    document
+      .getElementById("reviewer-name-input")
+      .addEventListener("input", updateReviewerMatchFeedback);
+
+    // Reviewer modal: quick-select button inside duplicate hint
+    document
+      .getElementById("reviewer-match-hint")
+      .addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-use-reviewer-id]");
+        if (!btn) return;
+        const pickedId = btn.dataset.useReviewerId;
+        const pickedName = btn.dataset.useReviewerName;
         void selectReviewer(pickedId, pickedName);
       });
 
