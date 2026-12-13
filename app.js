@@ -162,19 +162,23 @@
     return Array.isArray(window.DEFAULT_PROMPTS) ? window.DEFAULT_PROMPTS : [];
   }
 
-  function resolveInitialSyncUrl() {
+  function isValidGoogleAppsScriptUrl(str) {
     try {
-      const params = new URLSearchParams(window.location.search);
-      const fromQuery = (params.get("sync") || "").trim();
-      if (fromQuery && isValidHttpUrl(fromQuery)) {
-        saveString(STORAGE_KEYS.syncUrl, fromQuery);
-        return fromQuery;
-      }
+      const u = new URL(str);
+      if (u.protocol !== "https:") return false;
+      const host = u.hostname.toLowerCase();
+      return (
+        (host === "script.google.com" && u.pathname.startsWith("/macros/")) ||
+        host === "script.googleusercontent.com"
+      );
     } catch {
-      // Ignore URL parse issues
+      return false;
     }
+  }
+
+  function resolveInitialSyncUrl() {
     const fromConfig = String(CONFIG.syncUrl || "").trim();
-    if (fromConfig && isValidHttpUrl(fromConfig)) {
+    if (fromConfig && isValidGoogleAppsScriptUrl(fromConfig)) {
       // Clear any stale localStorage URL override when the repo ships a configured syncUrl
       const stored = loadString(STORAGE_KEYS.syncUrl, "").trim();
       if (stored && stored !== fromConfig) {
@@ -182,18 +186,19 @@
       }
       return fromConfig;
     }
-    const stored = loadString(STORAGE_KEYS.syncUrl, "").trim();
-    if (stored && isValidHttpUrl(stored)) return stored;
-    return "";
-  }
-
-  function isValidHttpUrl(str) {
     try {
-      const u = new URL(str);
-      return u.protocol === "https:" || u.protocol === "http:";
+      const params = new URLSearchParams(window.location.search);
+      const fromQuery = (params.get("sync") || "").trim();
+      if (fromQuery && isValidGoogleAppsScriptUrl(fromQuery)) {
+        saveString(STORAGE_KEYS.syncUrl, fromQuery);
+        return fromQuery;
+      }
     } catch {
-      return false;
+      // Ignore URL parse issues
     }
+    const stored = loadString(STORAGE_KEYS.syncUrl, "").trim();
+    if (stored && isValidGoogleAppsScriptUrl(stored)) return stored;
+    return "";
   }
 
   function escapeHtml(str) {
@@ -1688,7 +1693,10 @@
   }
 
   function csvCell(val) {
-    const str = String(val == null ? "" : val);
+    let str = String(val == null ? "" : val);
+    if (/^[=+\-@\t\r]/.test(str.replace(/^\s+/, ""))) {
+      str = "'" + str;
+    }
     if (/[",\n\r]/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }
@@ -1793,13 +1801,17 @@
       }
 
       const normalized = rawList
+        .slice(0, 1000)
         .map((item, idx) => ({
-          id: String(item.id || `imported-${idx + 1}`),
+          id:
+            String(item.id || `imported-${idx + 1}`)
+              .replace(/[^a-zA-Z0-9_.-]/g, "")
+              .slice(0, 120) || `imported-${idx + 1}`,
           source: item.source === "archetype" ? "archetype" : "core",
           bookType: BOOK_TYPE_MAP.has(item.bookType) ? item.bookType : "core",
           category: CATEGORY_MAP.has(item.category) ? item.category : "childhood",
-          question: String(item.question || "").trim(),
-          hint: String(item.hint || "").trim(),
+          question: String(item.question || "").trim().slice(0, 300),
+          hint: String(item.hint || "").trim().slice(0, 240),
         }))
         .filter((p) => p.question.length > 0);
 
@@ -2439,8 +2451,8 @@
         return;
       }
 
-      if (!isValidHttpUrl(raw)) {
-        showToast("Please paste a valid https:// Google Apps Script URL");
+      if (!isValidGoogleAppsScriptUrl(raw)) {
+        showToast("Please paste a valid https://script.google.com/macros/... Google Apps Script URL");
         return;
       }
 
