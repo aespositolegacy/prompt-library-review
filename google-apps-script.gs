@@ -237,18 +237,62 @@ function doGet(e) {
   }
 }
 
+var ALLOWED_CATEGORIES = {
+  childhood: true,
+  school: true,
+  love: true,
+  work: true,
+  values: true,
+  advice: true,
+  photos: true,
+};
+
+var ALLOWED_BOOK_TYPES = {
+  core: true,
+  parent: true,
+  grandparent: true,
+  baby: true,
+  graduation: true,
+  recipes: true,
+  myself: true,
+  memorial: true,
+  birthday: true,
+  milestone: true,
+  anniversary: true,
+  schoolyear: true,
+};
+
+function sanitizeSheetCell_(value, maxLen) {
+  var text = clampText_(value, maxLen);
+  if (text && /^[=+\-@\t\r]/.test(text.replace(/^\s+/, ""))) {
+    return "'" + text;
+  }
+  return text;
+}
+
+function sanitizeId_(value, maxLen) {
+  return String(value == null ? "" : value)
+    .trim()
+    .replace(/[^a-zA-Z0-9_.\-]/g, "")
+    .slice(0, maxLen);
+}
+
 function doPost(e) {
   var lock = LockService.getScriptLock();
   try {
+    var rawContents = (e && e.postData && e.postData.contents) || "{}";
+    if (rawContents.length > 16384) {
+      return jsonResponse_({ ok: false, error: "Payload too large" });
+    }
     lock.waitLock(15000);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var body = JSON.parse((e && e.postData && e.postData.contents) || "{}");
+    var body = JSON.parse(rawContents);
     var type = String(body.type || "");
     var now = new Date().toISOString();
 
     if (type === "register_reviewer") {
-      var regId = clampText_(body.reviewerId, 120);
-      var regName = clampText_(body.reviewerName, 80);
+      var regId = sanitizeId_(body.reviewerId, 120);
+      var regName = sanitizeSheetCell_(body.reviewerName, 80);
       if (!regId || !regName) {
         return jsonResponse_({ ok: false, error: "Missing reviewerId or reviewerName" });
       }
@@ -257,20 +301,20 @@ function doPost(e) {
     }
 
     if (type === "vote") {
-      var promptId = clampText_(body.promptId, 120);
-      var reviewerId = clampText_(body.reviewerId, 120);
-      var reviewerName = clampText_(body.reviewerName, 80) || "Teammate";
+      var promptId = sanitizeId_(body.promptId, 120);
+      var reviewerId = sanitizeId_(body.reviewerId, 120);
+      var reviewerName = sanitizeSheetCell_(body.reviewerName, 80) || "Teammate";
       var vote = body.vote === "up" || body.vote === "down" ? body.vote : "";
       var tags = Array.isArray(body.tags)
         ? body.tags
             .map(function (t) {
-              return clampText_(t, 40);
+              return sanitizeSheetCell_(t, 40);
             })
             .filter(Boolean)
             .slice(0, 8)
             .join(", ")
         : "";
-      var note = clampText_(body.note, 800);
+      var note = sanitizeSheetCell_(body.note, 800);
 
       if (!promptId || !reviewerId) {
         return jsonResponse_({ ok: false, error: "Missing promptId or reviewerId" });
@@ -310,13 +354,16 @@ function doPost(e) {
     }
 
     if (type === "add_prompt") {
-      var id = clampText_(body.id, 120) || "team-" + new Date().getTime();
-      var category = clampText_(body.category, 40) || "childhood";
-      var bookType = clampText_(body.bookType, 40) || "core";
-      var question = clampText_(body.question, 320);
-      var hint = clampText_(body.hint, 320);
-      var authorName = clampText_(body.authorName, 80) || "Teammate";
-      var rId = clampText_(body.reviewerId, 120);
+      var rawId = sanitizeId_(body.id, 120);
+      var id = rawId && rawId.indexOf("team-") === 0 ? rawId : "team-" + new Date().getTime();
+      var rawCategory = clampText_(body.category, 40);
+      var category = ALLOWED_CATEGORIES[rawCategory] ? rawCategory : "childhood";
+      var rawBookType = clampText_(body.bookType, 40);
+      var bookType = ALLOWED_BOOK_TYPES[rawBookType] ? rawBookType : "core";
+      var question = sanitizeSheetCell_(body.question, 320);
+      var hint = sanitizeSheetCell_(body.hint, 320);
+      var authorName = sanitizeSheetCell_(body.authorName, 80) || "Teammate";
+      var rId = sanitizeId_(body.reviewerId, 120);
 
       if (!question) {
         return jsonResponse_({ ok: false, error: "Question is required" });
