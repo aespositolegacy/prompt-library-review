@@ -92,13 +92,13 @@ function buildState_(ss, currentReviewerId) {
   var promptsSheet = getOrCreateSheet_(ss, PROMPTS_SHEET_NAME, PROMPTS_HEADERS);
   var reviewersSheet = getOrCreateSheet_(ss, REVIEWERS_SHEET_NAME, REVIEWERS_HEADERS);
 
-  var votesByPrompt = {};
-  var myVotes = {};
-  var reviewerMap = {}; // { [reviewerId]: { id, name, voteCount } }
+  var votesByPrompt = Object.create(null);
+  var myVotes = Object.create(null);
+  var reviewerMap = Object.create(null); // { [reviewerId]: { id, name, voteCount } }
 
   function ensureReviewer_(id, name) {
     if (!id) return null;
-    if (!reviewerMap[id]) {
+    if (!Object.prototype.hasOwnProperty.call(reviewerMap, id)) {
       reviewerMap[id] = {
         id: id,
         name: name || "Teammate",
@@ -113,7 +113,7 @@ function buildState_(ss, currentReviewerId) {
   // 1. Seed from Reviewers tab
   var reviewerRows = reviewersSheet.getDataRange().getValues();
   for (var r = 1; r < reviewerRows.length; r++) {
-    var rId0 = String(reviewerRows[r][1] || "").trim();
+    var rId0 = sanitizeId_(reviewerRows[r][1], 120);
     var rName0 = String(reviewerRows[r][2] || "").trim();
     if (rId0 && rName0) {
       ensureReviewer_(rId0, rName0);
@@ -125,8 +125,8 @@ function buildState_(ss, currentReviewerId) {
   for (var i = 1; i < voteRows.length; i++) {
     var row = voteRows[i];
     var updatedAt = String(row[0] || "");
-    var promptId = String(row[1] || "").trim();
-    var reviewerId = String(row[2] || "").trim();
+    var promptId = sanitizeId_(row[1], 120);
+    var reviewerId = sanitizeId_(row[2], 120);
     var reviewerName = String(row[3] || "").trim() || "Teammate";
     var vote = String(row[4] || "").trim();
     var tagsRaw = String(row[5] || "").trim();
@@ -139,7 +139,7 @@ function buildState_(ss, currentReviewerId) {
       rec.voteCount += 1;
     }
 
-    if (!votesByPrompt[promptId]) {
+    if (!Object.prototype.hasOwnProperty.call(votesByPrompt, promptId)) {
       votesByPrompt[promptId] = { up: 0, down: 0, notes: [] };
     }
 
@@ -181,12 +181,12 @@ function buildState_(ss, currentReviewerId) {
   var promptRows = promptsSheet.getDataRange().getValues();
   for (var j = 1; j < promptRows.length; j++) {
     var prow = promptRows[j];
-    var pId = String(prow[1] || "").trim();
+    var pId = sanitizeId_(prow[1], 120);
     var question = String(prow[4] || "").trim();
     if (!pId || !question) continue;
 
     var pAuthor = String(prow[6] || "").trim() || "Teammate";
-    var pReviewerId = String(prow[7] || "").trim();
+    var pReviewerId = sanitizeId_(prow[7], 120);
     if (pReviewerId) ensureReviewer_(pReviewerId, pAuthor);
 
     customPrompts.push({
@@ -227,13 +227,14 @@ function buildState_(ss, currentReviewerId) {
 function doGet(e) {
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var reviewerId =
+    var rawReviewerId =
       e && e.parameter && e.parameter.reviewerId
-        ? clampText_(e.parameter.reviewerId, 120)
+        ? sanitizeId_(e.parameter.reviewerId, 120)
         : "";
-    return jsonResponse_(buildState_(ss, reviewerId));
+    return jsonResponse_(buildState_(ss, rawReviewerId));
   } catch (err) {
-    return jsonResponse_({ ok: false, error: String(err) });
+    console.error("doGet failed:", err);
+    return jsonResponse_({ ok: false, error: "Unable to load review state" });
   }
 }
 
@@ -250,17 +251,32 @@ var ALLOWED_CATEGORIES = {
 var ALLOWED_BOOK_TYPES = {
   core: true,
   parent: true,
+  "parent-story": true,
   grandparent: true,
+  "grandparent-story": true,
   baby: true,
-  graduation: true,
-  recipes: true,
-  myself: true,
-  memorial: true,
-  birthday: true,
-  milestone: true,
-  anniversary: true,
+  "baby-book": true,
   schoolyear: true,
+  "school-year": true,
+  graduation: true,
+  "graduation-book": true,
+  recipes: true,
+  "family-recipes": true,
+  myself: true,
+  "my-own-story": true,
+  memorial: true,
+  "memorial-book": true,
+  birthday: true,
+  "birthday-book": true,
+  milestone: true,
+  "milestone-book": true,
+  anniversary: true,
+  "photo-stories": true,
 };
+
+var MAX_PROMPTS_ROWS = 2000;
+var MAX_VOTES_ROWS = 20000;
+var MAX_REVIEWERS_ROWS = 500;
 
 function sanitizeSheetCell_(value, maxLen) {
   var text = clampText_(value, maxLen);
@@ -271,41 +287,74 @@ function sanitizeSheetCell_(value, maxLen) {
 }
 
 function sanitizeId_(value, maxLen) {
-  return String(value == null ? "" : value)
+  var cleaned = String(value == null ? "" : value)
     .trim()
     .replace(/[^a-zA-Z0-9_.\-]/g, "")
+    .replace(/^[-.]+/, "")
     .slice(0, maxLen);
+  if (
+    !cleaned ||
+    /^(__proto__|constructor|prototype|toString|valueOf|hasOwnProperty|toLocaleString|isPrototypeOf|propertyIsEnumerable)$/i.test(
+      cleaned
+    )
+  ) {
+    return "";
+  }
+  return cleaned;
 }
 
 function doPost(e) {
   var lock = LockService.getScriptLock();
+  var lockAcquired = false;
   try {
     var rawContents = (e && e.postData && e.postData.contents) || "{}";
     if (rawContents.length > 16384) {
       return jsonResponse_({ ok: false, error: "Payload too large" });
     }
-    lock.waitLock(15000);
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var body = JSON.parse(rawContents);
+    var body;
+    try {
+      body = JSON.parse(rawContents);
+    } catch (parseErr) {
+      return jsonResponse_({ ok: false, error: "Invalid JSON payload" });
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return jsonResponse_({ ok: false, error: "Invalid request body" });
+    }
+
     var type = String(body.type || "");
-    var now = new Date().toISOString();
+    if (type !== "register_reviewer" && type !== "vote" && type !== "add_prompt") {
+      return jsonResponse_({ ok: false, error: "Unsupported action type" });
+    }
+
+    // Validate request parameters before acquiring the global script lock
+    var regId = "";
+    var regName = "";
+    var promptId = "";
+    var reviewerId = "";
+    var reviewerName = "Teammate";
+    var vote = "";
+    var tags = "";
+    var note = "";
+    var addId = "";
+    var addCategory = "childhood";
+    var addBookType = "core";
+    var addQuestion = "";
+    var addHint = "";
+    var addAuthorName = "Teammate";
+    var addReviewerId = "";
 
     if (type === "register_reviewer") {
-      var regId = sanitizeId_(body.reviewerId, 120);
-      var regName = sanitizeSheetCell_(body.reviewerName, 80);
+      regId = sanitizeId_(body.reviewerId, 120);
+      regName = sanitizeSheetCell_(body.reviewerName, 80);
       if (!regId || !regName) {
         return jsonResponse_({ ok: false, error: "Missing reviewerId or reviewerName" });
       }
-      upsertReviewer_(ss, regId, regName, now);
-      return jsonResponse_(buildState_(ss, regId));
-    }
-
-    if (type === "vote") {
-      var promptId = sanitizeId_(body.promptId, 120);
-      var reviewerId = sanitizeId_(body.reviewerId, 120);
-      var reviewerName = sanitizeSheetCell_(body.reviewerName, 80) || "Teammate";
-      var vote = body.vote === "up" || body.vote === "down" ? body.vote : "";
-      var tags = Array.isArray(body.tags)
+    } else if (type === "vote") {
+      promptId = sanitizeId_(body.promptId, 120);
+      reviewerId = sanitizeId_(body.reviewerId, 120);
+      reviewerName = sanitizeSheetCell_(body.reviewerName, 80) || "Teammate";
+      vote = body.vote === "up" || body.vote === "down" ? body.vote : "";
+      tags = Array.isArray(body.tags)
         ? body.tags
             .map(function (t) {
               return sanitizeSheetCell_(t, 40);
@@ -314,14 +363,50 @@ function doPost(e) {
             .slice(0, 8)
             .join(", ")
         : "";
-      var note = sanitizeSheetCell_(body.note, 800);
-
+      note = sanitizeSheetCell_(body.note, 800);
       if (!promptId || !reviewerId) {
         return jsonResponse_({ ok: false, error: "Missing promptId or reviewerId" });
       }
+    } else if (type === "add_prompt") {
+      var rawId = sanitizeId_(body.id, 120);
+      addId = rawId && rawId.indexOf("team-") === 0 ? rawId : "team-" + new Date().getTime();
+      var rawCategory = clampText_(body.category, 40);
+      addCategory = Object.prototype.hasOwnProperty.call(ALLOWED_CATEGORIES, rawCategory)
+        ? rawCategory
+        : "childhood";
+      var rawBookType = clampText_(body.bookType, 40);
+      addBookType = Object.prototype.hasOwnProperty.call(ALLOWED_BOOK_TYPES, rawBookType)
+        ? rawBookType
+        : "core";
+      addQuestion = sanitizeSheetCell_(body.question, 320);
+      addHint = sanitizeSheetCell_(body.hint, 320);
+      addAuthorName = sanitizeSheetCell_(body.authorName, 80) || "Teammate";
+      addReviewerId = sanitizeId_(body.reviewerId, 120);
+      if (!addQuestion) {
+        return jsonResponse_({ ok: false, error: "Question is required" });
+      }
+    }
 
+    lock.waitLock(15000);
+    lockAcquired = true;
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var now = new Date().toISOString();
+
+    if (type === "register_reviewer") {
+      var reviewersSheetReg = getOrCreateSheet_(ss, REVIEWERS_SHEET_NAME, REVIEWERS_HEADERS);
+      if (reviewersSheetReg.getLastRow() >= MAX_REVIEWERS_ROWS) {
+        return jsonResponse_({ ok: false, error: "Reviewer capacity reached" });
+      }
+      upsertReviewer_(ss, regId, regName, now);
+      return jsonResponse_(buildState_(ss, regId));
+    }
+
+    if (type === "vote") {
       if (reviewerName && reviewerName !== "Teammate") {
-        upsertReviewer_(ss, reviewerId, reviewerName, now);
+        var reviewersSheetVote = getOrCreateSheet_(ss, REVIEWERS_SHEET_NAME, REVIEWERS_HEADERS);
+        if (reviewersSheetVote.getLastRow() < MAX_REVIEWERS_ROWS) {
+          upsertReviewer_(ss, reviewerId, reviewerName, now);
+        }
       }
 
       var votesSheet = getOrCreateSheet_(ss, VOTES_SHEET_NAME, VOTES_HEADERS);
@@ -329,8 +414,8 @@ function doPost(e) {
       var foundRowIndex = -1;
       for (var i = 1; i < rows.length; i++) {
         if (
-          String(rows[i][1]).trim() === promptId &&
-          String(rows[i][2]).trim() === reviewerId
+          sanitizeId_(rows[i][1], 120) === promptId &&
+          sanitizeId_(rows[i][2], 120) === reviewerId
         ) {
           foundRowIndex = i + 1; // 1-indexed sheet row
           break;
@@ -346,6 +431,9 @@ function doPost(e) {
         if (foundRowIndex !== -1) {
           votesSheet.getRange(foundRowIndex, 1, 1, newRow.length).setValues([newRow]);
         } else {
+          if (votesSheet.getLastRow() >= MAX_VOTES_ROWS) {
+            return jsonResponse_({ ok: false, error: "Vote capacity reached" });
+          }
           votesSheet.appendRow(newRow);
         }
       }
@@ -354,50 +442,53 @@ function doPost(e) {
     }
 
     if (type === "add_prompt") {
-      var rawId = sanitizeId_(body.id, 120);
-      var id = rawId && rawId.indexOf("team-") === 0 ? rawId : "team-" + new Date().getTime();
-      var rawCategory = clampText_(body.category, 40);
-      var category = ALLOWED_CATEGORIES[rawCategory] ? rawCategory : "childhood";
-      var rawBookType = clampText_(body.bookType, 40);
-      var bookType = ALLOWED_BOOK_TYPES[rawBookType] ? rawBookType : "core";
-      var question = sanitizeSheetCell_(body.question, 320);
-      var hint = sanitizeSheetCell_(body.hint, 320);
-      var authorName = sanitizeSheetCell_(body.authorName, 80) || "Teammate";
-      var rId = sanitizeId_(body.reviewerId, 120);
-
-      if (!question) {
-        return jsonResponse_({ ok: false, error: "Question is required" });
-      }
-
-      if (rId && authorName && authorName !== "Teammate") {
-        upsertReviewer_(ss, rId, authorName, now);
+      if (addReviewerId && addAuthorName && addAuthorName !== "Teammate") {
+        var reviewersSheetAdd = getOrCreateSheet_(ss, REVIEWERS_SHEET_NAME, REVIEWERS_HEADERS);
+        if (reviewersSheetAdd.getLastRow() < MAX_REVIEWERS_ROWS) {
+          upsertReviewer_(ss, addReviewerId, addAuthorName, now);
+        }
       }
 
       var promptsSheet = getOrCreateSheet_(ss, PROMPTS_SHEET_NAME, PROMPTS_HEADERS);
+      if (promptsSheet.getLastRow() >= MAX_PROMPTS_ROWS) {
+        return jsonResponse_({ ok: false, error: "Suggested prompt capacity reached" });
+      }
+      var existingPromptRows = promptsSheet.getDataRange().getValues();
+      for (var pIdx = 1; pIdx < existingPromptRows.length; pIdx++) {
+        if (sanitizeId_(existingPromptRows[pIdx][1], 120) === addId) {
+          return jsonResponse_({ ok: false, error: "Duplicate prompt ID" });
+        }
+      }
+
       promptsSheet.appendRow([
         now,
-        id,
-        category,
-        bookType,
-        question,
-        hint,
-        authorName,
-        rId,
+        addId,
+        addCategory,
+        addBookType,
+        addQuestion,
+        addHint,
+        addAuthorName,
+        addReviewerId,
       ]);
 
       // Automatically record an initial upvote from the author if reviewerId provided
-      if (rId) {
+      if (addReviewerId) {
         var vSheet = getOrCreateSheet_(ss, VOTES_SHEET_NAME, VOTES_HEADERS);
-        vSheet.appendRow([now, id, rId, authorName, "up", "", ""]);
+        if (vSheet.getLastRow() < MAX_VOTES_ROWS) {
+          vSheet.appendRow([now, addId, addReviewerId, addAuthorName, "up", "", ""]);
+        }
       }
 
-      return jsonResponse_(buildState_(ss, rId));
+      return jsonResponse_(buildState_(ss, addReviewerId));
     }
 
-    return jsonResponse_({ ok: false, error: "Unsupported action type: " + type });
+    return jsonResponse_({ ok: false, error: "Unsupported action type" });
   } catch (err) {
-    return jsonResponse_({ ok: false, error: String(err) });
+    console.error("doPost failed:", err);
+    return jsonResponse_({ ok: false, error: "Unable to process request" });
   } finally {
-    lock.releaseLock();
+    if (lockAcquired) {
+      lock.releaseLock();
+    }
   }
 }

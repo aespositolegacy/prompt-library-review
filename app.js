@@ -102,12 +102,38 @@
     }
   }
 
+  const RESERVED_OBJECT_KEYS = new Set([
+    "__proto__",
+    "constructor",
+    "prototype",
+    "toString",
+    "valueOf",
+    "hasOwnProperty",
+  ]);
+
+  function isSafeKey(key) {
+    return typeof key === "string" && key.length > 0 && !RESERVED_OBJECT_KEYS.has(key);
+  }
+
   function loadJson(key, fallback) {
     try {
       const raw = window.localStorage.getItem(key);
       if (!raw) return fallback;
       const parsed = JSON.parse(raw);
-      return parsed != null ? parsed : fallback;
+      if (parsed == null) return fallback;
+      if (Array.isArray(fallback)) {
+        if (!Array.isArray(parsed)) return fallback;
+        return parsed.filter((item) => item && typeof item === "object" && !Array.isArray(item));
+      }
+      if (typeof fallback === "object" && fallback !== null) {
+        if (typeof parsed !== "object" || Array.isArray(parsed)) return fallback;
+        const clean = {};
+        for (const [k, v] of Object.entries(parsed)) {
+          if (isSafeKey(k)) clean[k] = v;
+        }
+        return clean;
+      }
+      return parsed;
     } catch {
       return fallback;
     }
@@ -162,7 +188,7 @@
   }
 
   function loadBasePrompts() {
-    const custom = loadJson(STORAGE_KEYS.customLibrary, null);
+    const custom = loadJson(STORAGE_KEYS.customLibrary, []);
     if (Array.isArray(custom) && custom.length > 0) {
       return custom;
     }
@@ -175,8 +201,8 @@
       if (u.protocol !== "https:") return false;
       const host = u.hostname.toLowerCase();
       return (
-        (host === "script.google.com" && u.pathname.startsWith("/macros/")) ||
-        host === "script.googleusercontent.com"
+        host === "script.google.com" &&
+        /^\/macros\/(?:u\/\d+\/)?s\/[A-Za-z0-9_-]+\/exec$/i.test(u.pathname)
       );
     } catch {
       return false;
@@ -193,17 +219,25 @@
       }
       return fromConfig;
     }
+    const stored = loadString(STORAGE_KEYS.syncUrl, "").trim();
     try {
       const params = new URLSearchParams(window.location.search);
       const fromQuery = (params.get("sync") || "").trim();
       if (fromQuery && isValidGoogleAppsScriptUrl(fromQuery)) {
-        saveString(STORAGE_KEYS.syncUrl, fromQuery);
-        return fromQuery;
+        if (fromQuery === stored) return fromQuery;
+        const confirmed =
+          typeof window.confirm === "function" &&
+          window.confirm(
+            `Connect this board to the shared Google Sheet sync endpoint?\n\n${fromQuery}`
+          );
+        if (confirmed) {
+          saveString(STORAGE_KEYS.syncUrl, fromQuery);
+          return fromQuery;
+        }
       }
     } catch {
       // Ignore URL parse issues
     }
-    const stored = loadString(STORAGE_KEYS.syncUrl, "").trim();
     if (stored && isValidGoogleAppsScriptUrl(stored)) return stored;
     return "";
   }
@@ -543,10 +577,10 @@
 
     // Keep this reviewer's votes authoritatively synced across devices when no local write is in flight,
     // while preserving any locally saved entries still waiting to upload.
-    if (state.reviewerId && state.inFlightPosts === 0 && data.myVotes) {
+    if (state.reviewerId && state.inFlightPosts === 0 && data.myVotes && typeof data.myVotes === "object") {
       const nextMine = {};
       for (const [promptId, rec] of Object.entries(data.myVotes)) {
-        if (promptId === "__reviewer__") continue;
+        if (promptId === "__reviewer__" || !isSafeKey(promptId)) continue;
         if (rec && (rec.vote || rec.note || (rec.tags && rec.tags.length))) {
           nextMine[promptId] = {
             vote: rec.vote || null,
@@ -557,7 +591,8 @@
         }
       }
       for (const promptId of Object.keys(state.pendingUploads)) {
-        if (state.myVotes[promptId]) {
+        if (!isSafeKey(promptId)) continue;
+        if (Object.prototype.hasOwnProperty.call(state.myVotes, promptId) && state.myVotes[promptId]) {
           nextMine[promptId] = state.myVotes[promptId];
         } else {
           delete nextMine[promptId];
@@ -1793,12 +1828,16 @@
 
   async function handleImportJson(file) {
     if (!file) return;
+    if (typeof file.size === "number" && file.size > 2 * 1024 * 1024) {
+      showToast("JSON file is too large (max 2 MB)");
+      return;
+    }
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
       const rawList = Array.isArray(parsed)
         ? parsed
-        : Array.isArray(parsed.prompts)
+        : parsed && typeof parsed === "object" && Array.isArray(parsed.prompts)
           ? parsed.prompts
           : null;
 
@@ -1808,11 +1847,13 @@
       }
 
       const normalized = rawList
+        .filter((item) => item && typeof item === "object" && !Array.isArray(item))
         .slice(0, 1000)
         .map((item, idx) => ({
           id:
             String(item.id || `imported-${idx + 1}`)
               .replace(/[^a-zA-Z0-9_.-]/g, "")
+              .replace(/^[-.]+/, "")
               .slice(0, 120) || `imported-${idx + 1}`,
           source: item.source === "archetype" ? "archetype" : "core",
           bookType: BOOK_TYPE_MAP.has(item.bookType) ? item.bookType : "core",
@@ -1820,7 +1861,7 @@
           question: String(item.question || "").trim().slice(0, 300),
           hint: String(item.hint || "").trim().slice(0, 240),
         }))
-        .filter((p) => p.question.length > 0);
+        .filter((p) => p.question.length > 0 && isSafeKey(p.id));
 
       if (normalized.length === 0) {
         showToast("No valid prompts found in file");
