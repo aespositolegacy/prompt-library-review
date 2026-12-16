@@ -24,7 +24,7 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Text:ital@0;1&family=PT+Serif:ital@0;1&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=15" />
+    <link rel="stylesheet" href="styles.css?v=16" />
   </head>
   <body>
     <header class="site-header">
@@ -102,6 +102,14 @@
               <line x1="12" y1="15" x2="12" y2="3" />
             </svg>
             <span>Export</span>
+          </button>
+
+          <button type="button" id="open-book-header-btn" class="btn btn-book-header" title="Flip through a sample finished Living Legacies book">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+            </svg>
+            <span>Sample book</span>
           </button>
 
           <button type="button" id="open-deck-header-btn" class="btn btn-review-header" title="Open mobile-friendly swipe review mode">
@@ -186,6 +194,37 @@
           <div class="progress-bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar">
             <div class="progress-bar-fill" id="progress-bar-fill"></div>
           </div>
+        </div>
+
+        <div class="sample-book-teaser" aria-label="Sample finished book preview">
+          <button
+            type="button"
+            class="sample-book-cover-btn"
+            id="open-book-cover-btn"
+            aria-label="Open sample book: The Life We've Made"
+          >
+            <img
+              src="sample-book/page-01.webp"
+              alt="Cover of The Life We've Made sample book"
+              width="72"
+              height="93"
+              loading="lazy"
+            />
+          </button>
+          <div class="sample-book-teaser-copy">
+            <span class="sample-book-kicker">See the finished product</span>
+            <h2 class="sample-book-teaser-title">How these prompts become a printed book</h2>
+            <p class="sample-book-teaser-desc">
+              Flip through <em>The Life We’ve Made</em> — a 36-page sample memoir by Maggie Bennett — and see which story questions inspire each chapter.
+            </p>
+          </div>
+          <button type="button" id="open-book-teaser-btn" class="btn btn-book-teaser">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+            </svg>
+            <span>Flip through sample book</span>
+          </button>
         </div>
       </section>
 
@@ -708,10 +747,87 @@
       </div>
     </div>
 
+    <!-- Sample Book Flipbook Overlay -->
+    <div id="sample-book-modal" class="book-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="book-modal-title">
+      <div class="book-shell">
+        <div class="book-header">
+          <div class="book-header-left">
+            <span class="book-kicker">Sample Keepsake Book</span>
+            <div class="book-title-row">
+              <h2 id="book-modal-title" class="book-title">The Life We’ve Made</h2>
+              <span class="book-author">Margaret “Maggie” Bennett · 36 pages</span>
+            </div>
+          </div>
+          <div class="book-header-right">
+            <label for="book-chapter-select" class="sr-only">Jump to chapter</label>
+            <select id="book-chapter-select" class="select-input book-chapter-select"></select>
+            <button type="button" id="book-close-btn" class="modal-close book-close-btn" aria-label="Close sample book">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="book-stage-wrap">
+          <button
+            type="button"
+            id="book-prev-side"
+            class="book-side-nav book-side-nav--prev"
+            aria-label="Previous page"
+            title="Previous page (←)"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
+          </button>
+
+          <div id="book-stage" class="book-stage" aria-live="polite"></div>
+
+          <button
+            type="button"
+            id="book-next-side"
+            class="book-side-nav book-side-nav--next"
+            aria-label="Next page"
+            title="Next page (→)"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="book-controls">
+          <button type="button" id="book-prev-btn" class="btn book-nav-btn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
+            <span>Previous</span>
+          </button>
+
+          <div class="book-page-status">
+            <span id="book-page-label" class="book-page-label">Cover · 1 of 36</span>
+            <span class="book-gesture-hint">Swipe or use ← → keys to turn pages</span>
+          </div>
+
+          <button type="button" id="book-next-btn" class="btn book-nav-btn">
+            <span>Next</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+          </button>
+        </div>
+
+        <div id="book-prompts-panel" class="book-prompts-panel"></div>
+
+        <div class="book-thumbs-wrap">
+          <div id="book-thumbs" class="book-thumbs" role="list" aria-label="Book page thumbnails"></div>
+        </div>
+      </div>
+    </div>
+
     <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
 
     <script src="prompts-data.js?v=12"></script>
     <script src="config.js?v=13"></script>
-    <script src="app.js?v=15"></script>
+    <script src="app.js?v=16"></script>
   </body>
 </html>

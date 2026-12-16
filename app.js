@@ -70,6 +70,13 @@
       pendingTags: [],
       animating: false,
     },
+    book: {
+      open: false,
+      page: 1,
+      thumbsBuilt: false,
+      lastDir: null,
+      lastSingleMode: null,
+    },
     pollTimer: null,
   };
 
@@ -2590,6 +2597,107 @@
       });
     }
 
+    // Sample Book Flipbook triggers & controls
+    ["open-book-header-btn", "open-book-teaser-btn", "open-book-cover-btn"].forEach(
+      (btnId) => {
+        const el = document.getElementById(btnId);
+        if (el) {
+          el.addEventListener("click", () => openSampleBook(1));
+        }
+      }
+    );
+    const bookCloseBtn = document.getElementById("book-close-btn");
+    if (bookCloseBtn) {
+      bookCloseBtn.addEventListener("click", closeSampleBook);
+    }
+    const bookBackdrop = document.getElementById("sample-book-modal");
+    if (bookBackdrop) {
+      bookBackdrop.addEventListener("click", (e) => {
+        if (e.target === bookBackdrop) closeSampleBook();
+      });
+    }
+    ["book-prev-btn", "book-prev-side"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("click", () => stepBook(-1));
+    });
+    ["book-next-btn", "book-next-side"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("click", () => stepBook(1));
+    });
+    const bookChapterSelect = document.getElementById("book-chapter-select");
+    if (bookChapterSelect) {
+      bookChapterSelect.addEventListener("change", (e) => {
+        const targetPage = Number(e.target.value) || 1;
+        goToBookPage(targetPage, null);
+      });
+    }
+    const bookThumbs = document.getElementById("book-thumbs");
+    if (bookThumbs) {
+      bookThumbs.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-book-page]");
+        if (!btn) return;
+        const targetPage = Number(btn.dataset.bookPage) || 1;
+        goToBookPage(targetPage, null);
+      });
+    }
+    const bookPromptsPanel = document.getElementById("book-prompts-panel");
+    if (bookPromptsPanel) {
+      bookPromptsPanel.addEventListener("click", (e) => {
+        const reviewBtn = e.target.closest("[data-book-review-cat]");
+        if (reviewBtn) {
+          const cat = reviewBtn.dataset.bookReviewCat;
+          closeSampleBook();
+          openReviewDeck(cat ? `cat:${cat}` : "unreviewed");
+          return;
+        }
+        const filterBtn = e.target.closest("[data-book-filter-cat]");
+        if (filterBtn) {
+          const cat = filterBtn.dataset.bookFilterCat || "all";
+          closeSampleBook();
+          state.view = "all";
+          state.category = cat;
+          state.bookType = "all";
+          state.search = "";
+          const searchInput = document.getElementById("search-input");
+          if (searchInput) searchInput.value = "";
+          const bookTypeSelect = document.getElementById("book-type-select");
+          if (bookTypeSelect) bookTypeSelect.value = "all";
+          renderAll();
+          const listEl = document.getElementById("prompt-list");
+          if (listEl) listEl.scrollIntoView({ behavior: "smooth", block: "start" });
+          return;
+        }
+        const promptChip = e.target.closest("[data-book-prompt-id]");
+        if (promptChip) {
+          const pid = promptChip.dataset.bookPromptId;
+          closeSampleBook();
+          state.view = "all";
+          state.category = "all";
+          state.bookType = "all";
+          state.search = "";
+          const searchInput = document.getElementById("search-input");
+          if (searchInput) searchInput.value = "";
+          const bookTypeSelect = document.getElementById("book-type-select");
+          if (bookTypeSelect) bookTypeSelect.value = "all";
+          renderAll();
+          const card = document.querySelector(`[data-prompt-id="${CSS.escape(pid)}"]`);
+          if (card) {
+            card.scrollIntoView({ behavior: "smooth", block: "center" });
+            card.classList.add("is-highlighted");
+            setTimeout(() => card.classList.remove("is-highlighted"), 1800);
+          }
+        }
+      });
+    }
+    window.addEventListener("resize", () => {
+      if (!state.book.open) return;
+      const single = isBookSinglePageMode();
+      if (single !== state.book.lastSingleMode) {
+        state.book.lastDir = null;
+        renderBook();
+      }
+    });
+
     // Modal close buttons & backdrop clicks
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
       btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
@@ -2602,6 +2710,31 @@
     });
 
     document.addEventListener("keydown", (e) => {
+      if (state.book.open) {
+        const tag = (document.activeElement && document.activeElement.tagName) || "";
+        const inField = tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT";
+        if (e.key === "Escape") {
+          e.preventDefault();
+          closeSampleBook();
+          return;
+        }
+        if (inField) return;
+        if (e.key === "ArrowRight" || e.key === "PageDown") {
+          e.preventDefault();
+          stepBook(1);
+        } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+          e.preventDefault();
+          stepBook(-1);
+        } else if (e.key === "Home") {
+          e.preventDefault();
+          goToBookPage(1, "prev");
+        } else if (e.key === "End") {
+          e.preventDefault();
+          goToBookPage(SAMPLE_BOOK.totalPages, "next");
+        }
+        return;
+      }
+
       if (state.deck.open) {
         const tag = (document.activeElement && document.activeElement.tagName) || "";
         const inField = tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT";
@@ -3300,6 +3433,473 @@
     renderStatsAndCounts();
     renderDeck();
     showToast("Undid last card");
+  }
+
+  // ========================================================================
+  // Sample Book Flipbook Viewer
+  // ========================================================================
+
+  const SAMPLE_BOOK = {
+    title: "The Life We’ve Made",
+    author: "Margaret “Maggie” Bennett",
+    totalPages: 36,
+    pageSrc(pageNum) {
+      return `sample-book/page-${String(pageNum).padStart(2, "0")}.webp`;
+    },
+    chapters: [
+      {
+        startPage: 1,
+        endPage: 5,
+        label: "Cover & Introduction",
+        title: "Cover, Maggie’s note & Table of Contents",
+        category: "childhood",
+        promptIds: ["LL-CEO-005", "LL-V3-002", "p-child-1"],
+      },
+      {
+        startPage: 6,
+        endPage: 7,
+        label: "Ch 01 · Maple Street (p. 6)",
+        title: "01 · The little house on Maple Street (1952–1964)",
+        category: "childhood",
+        promptIds: ["p-child-1", "LL-CEO-008", "LL-CEO-004"],
+      },
+      {
+        startPage: 8,
+        endPage: 9,
+        label: "Ch 02 · Lake Michigan (p. 8)",
+        title: "02 · The road to Lake Michigan (1961–1967)",
+        category: "childhood",
+        promptIds: ["p-child-3", "p-values-4", "LL-FAMILY-004"],
+      },
+      {
+        startPage: 10,
+        endPage: 11,
+        label: "Ch 03 · School & summer wages (p. 10)",
+        title: "03 · School bells and summer wages (1958–1970)",
+        category: "school",
+        promptIds: ["LL-CAND-007", "p-work-1", "LL-V3-002"],
+      },
+      {
+        startPage: 12,
+        endPage: 13,
+        label: "Ch 04 · Broken umbrella (p. 12)",
+        title: "04 · The boy with the broken umbrella (1973–1976)",
+        category: "love",
+        promptIds: ["p-love-1", "LL-ANN-001", "LL-CEO-001"],
+      },
+      {
+        startPage: 14,
+        endPage: 15,
+        label: "Ch 05 · The day you were born (p. 14)",
+        title: "05 · The day you were born (1979 & 1983)",
+        category: "childhood",
+        promptIds: ["arch-baby-1", "LL-V3-009", "p-love-2"],
+      },
+      {
+        startPage: 16,
+        endPage: 17,
+        label: "Ch 06 · House full of noise (p. 16)",
+        title: "06 · A house full of noise (1979–1993)",
+        category: "love",
+        promptIds: ["p-love-2", "LL-FAMILY-004", "LL-AGE-005"],
+      },
+      {
+        startPage: 18,
+        endPage: 19,
+        label: "Ch 07 · Bakery on Main St (p. 18)",
+        title: "07 · The bakery on Main Street (1994–2017)",
+        category: "work",
+        promptIds: ["p-work-2", "LL-ANN-004", "LL-CAND-010"],
+      },
+      {
+        startPage: 20,
+        endPage: 21,
+        label: "Ch 08 · Two graduations (p. 20)",
+        title: "08 · The summer of two graduations (2001)",
+        category: "school",
+        promptIds: ["p-child-8", "arch-grad-1", "arch-grad-3"],
+      },
+      {
+        startPage: 22,
+        endPage: 23,
+        label: "Ch 09 · Around our table (p. 22)",
+        title: "09 · These days, around our table (2018–2026)",
+        category: "advice",
+        promptIds: ["p-advice-2", "arch-recipe-2", "LL-AGE-005"],
+      },
+      {
+        startPage: 24,
+        endPage: 26,
+        label: "Family Recipes (p. 24)",
+        title: "Family Recipes · Chicken soup, cinnamon rolls & lemon bars",
+        category: "love",
+        promptIds: ["arch-recipe-1", "p-love-4", "arch-recipe-2"],
+      },
+      {
+        startPage: 27,
+        endPage: 35,
+        label: "Your pages (p. 27)",
+        title: "Your pages · Keepsake space for family notes & memories",
+        category: "values",
+        promptIds: ["p-advice-2", "LL-V2-021", "LL-V2-023"],
+      },
+      {
+        startPage: 36,
+        endPage: 36,
+        label: "Back cover (p. 36)",
+        title: "Back cover · Living Legacies",
+        category: "advice",
+        promptIds: ["p-advice-2", "p-child-1"],
+      },
+    ],
+  };
+
+  const preloadedBookPages = new Set();
+
+  function isBookSinglePageMode() {
+    return window.innerWidth <= 760;
+  }
+
+  function normalizeBookPage(page) {
+    const clamped = Math.max(1, Math.min(SAMPLE_BOOK.totalPages, Number(page) || 1));
+    if (isBookSinglePageMode()) return clamped;
+    if (clamped === 1 || clamped === SAMPLE_BOOK.totalPages) return clamped;
+    // Desktop spreads always pair even (left) + odd (right): [2,3], [4,5], ..., [34,35]
+    return clamped % 2 === 0 ? clamped : clamped - 1;
+  }
+
+  function getBookSpreadPages(page) {
+    const p = normalizeBookPage(page);
+    if (isBookSinglePageMode() || p === 1 || p === SAMPLE_BOOK.totalPages) {
+      return [p];
+    }
+    return [p, Math.min(SAMPLE_BOOK.totalPages, p + 1)];
+  }
+
+  function getBookChapterForPage(page) {
+    return (
+      SAMPLE_BOOK.chapters.find((c) => page >= c.startPage && page <= c.endPage) ||
+      SAMPLE_BOOK.chapters[0]
+    );
+  }
+
+  function preloadBookPages(pageNums) {
+    pageNums.forEach((n) => {
+      if (n < 1 || n > SAMPLE_BOOK.totalPages || preloadedBookPages.has(n)) return;
+      preloadedBookPages.add(n);
+      const img = new Image();
+      img.src = SAMPLE_BOOK.pageSrc(n);
+    });
+  }
+
+  function populateBookChapterSelect() {
+    const select = document.getElementById("book-chapter-select");
+    if (!select) return;
+    select.innerHTML = SAMPLE_BOOK.chapters
+      .map(
+        (c) =>
+          `<option value="${c.startPage}">${escapeHtml(c.label)}</option>`
+      )
+      .join("");
+  }
+
+  function ensureBookThumbs() {
+    if (state.book.thumbsBuilt) return;
+    const container = document.getElementById("book-thumbs");
+    if (!container) return;
+    state.book.thumbsBuilt = true;
+
+    const parts = [];
+    for (let i = 1; i <= SAMPLE_BOOK.totalPages; i++) {
+      const label = i === 1 ? "Cover" : i === SAMPLE_BOOK.totalPages ? "Back" : `Page ${i}`;
+      parts.push(`
+        <button
+          type="button"
+          class="book-thumb"
+          data-book-page="${i}"
+          role="listitem"
+          aria-label="Go to ${label}"
+          title="${label}"
+        >
+          <img src="${SAMPLE_BOOK.pageSrc(i)}" alt="" loading="lazy" />
+          <span class="book-thumb-num">${i}</span>
+        </button>
+      `);
+    }
+    container.innerHTML = parts.join("");
+  }
+
+  function openSampleBook(startPage) {
+    const modal = document.getElementById("sample-book-modal");
+    if (!modal) return;
+    populateBookChapterSelect();
+    ensureBookThumbs();
+    state.book.open = true;
+    state.book.page = normalizeBookPage(startPage || 1);
+    state.book.lastDir = null;
+    modal.hidden = false;
+    document.body.style.overflow = "hidden";
+    renderBook();
+  }
+
+  function closeSampleBook() {
+    const modal = document.getElementById("sample-book-modal");
+    if (!modal) return;
+    state.book.open = false;
+    modal.hidden = true;
+    const anyOtherOpen =
+      state.deck.open ||
+      Array.from(document.querySelectorAll(".modal-backdrop")).some((m) => !m.hidden);
+    if (!anyOtherOpen) document.body.style.overflow = "";
+  }
+
+  function goToBookPage(page, dir) {
+    const next = normalizeBookPage(page);
+    if (next === state.book.page && dir !== null) return;
+    state.book.lastDir =
+      dir || (next > state.book.page ? "next" : next < state.book.page ? "prev" : null);
+    state.book.page = next;
+    renderBook();
+  }
+
+  function stepBook(delta) {
+    const single = isBookSinglePageMode();
+    const cur = normalizeBookPage(state.book.page);
+    let target = cur;
+
+    if (single) {
+      target = cur + delta;
+    } else if (delta > 0) {
+      if (cur === 1) target = 2;
+      else if (cur >= SAMPLE_BOOK.totalPages - 2) target = SAMPLE_BOOK.totalPages;
+      else target = cur + 2;
+    } else if (delta < 0) {
+      if (cur === SAMPLE_BOOK.totalPages) target = SAMPLE_BOOK.totalPages - 2;
+      else if (cur <= 2) target = 1;
+      else target = cur - 2;
+    }
+
+    target = Math.max(1, Math.min(SAMPLE_BOOK.totalPages, target));
+    if (target === cur) return;
+    goToBookPage(target, delta > 0 ? "next" : "prev");
+  }
+
+  function bindBookStageDrag(spreadEl) {
+    let startX = 0;
+    let startY = 0;
+    let dx = 0;
+    let dragging = false;
+    let pointerId = null;
+
+    spreadEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      pointerId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      dx = 0;
+      dragging = true;
+      spreadEl.style.transition = "none";
+      try {
+        spreadEl.setPointerCapture(pointerId);
+      } catch {
+        // ignore
+      }
+    });
+
+    spreadEl.addEventListener("pointermove", (e) => {
+      if (!dragging || e.pointerId !== pointerId) return;
+      dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (Math.abs(dy) > 36 && Math.abs(dy) > Math.abs(dx) * 1.4) {
+        dragging = false;
+        spreadEl.style.transition = "";
+        spreadEl.style.transform = "";
+        return;
+      }
+      if (Math.abs(dx) > 6) {
+        const clamped = Math.max(-90, Math.min(90, dx * 0.45));
+        spreadEl.style.transform = `translateX(${clamped}px)`;
+      }
+    });
+
+    function finishDrag(e, cancelled) {
+      if (!dragging) return;
+      dragging = false;
+      spreadEl.style.transition = "";
+      spreadEl.style.transform = "";
+
+      if (cancelled) return;
+      if (dx < -48) {
+        stepBook(1);
+        return;
+      }
+      if (dx > 48) {
+        stepBook(-1);
+        return;
+      }
+
+      // Short tap/click on a page turns forward (right/single) or backward (left)
+      if (Math.abs(dx) < 10 && e && e.target) {
+        const pageEl = e.target.closest("[data-book-turn]");
+        if (pageEl) {
+          const dir = Number(pageEl.dataset.bookTurn);
+          if (dir) stepBook(dir);
+        }
+      }
+    }
+
+    spreadEl.addEventListener("pointerup", (e) => finishDrag(e, false));
+    spreadEl.addEventListener("pointercancel", (e) => finishDrag(e, true));
+  }
+
+  function renderBook() {
+    const stageEl = document.getElementById("book-stage");
+    const labelEl = document.getElementById("book-page-label");
+    const chapterSelect = document.getElementById("book-chapter-select");
+    const promptsPanel = document.getElementById("book-prompts-panel");
+    if (!stageEl) return;
+
+    const single = isBookSinglePageMode();
+    state.book.lastSingleMode = single;
+    const pages = getBookSpreadPages(state.book.page);
+    const firstPage = pages[0];
+    const lastPage = pages[pages.length - 1];
+
+    // Preload adjacent pages for instant turns
+    preloadBookPages([
+      firstPage - 2,
+      firstPage - 1,
+      lastPage + 1,
+      lastPage + 2,
+    ]);
+
+    // Render book spread
+    const isSpread = pages.length === 2;
+    const turnClass =
+      state.book.lastDir === "next"
+        ? "is-turning-next"
+        : state.book.lastDir === "prev"
+          ? "is-turning-prev"
+          : "";
+
+    const pageMarkup = pages
+      .map((p, idx) => {
+        const sideClass = isSpread
+          ? idx === 0
+            ? "book-page--left"
+            : "book-page--right"
+          : "book-page--single";
+        const turnDir = isSpread
+          ? idx === 0
+            ? -1
+            : 1
+          : p < SAMPLE_BOOK.totalPages
+            ? 1
+            : -1;
+        const alt =
+          p === 1
+            ? "The Life We've Made — Front cover"
+            : p === SAMPLE_BOOK.totalPages
+              ? "The Life We've Made — Back cover"
+              : `The Life We've Made — Page ${p} of ${SAMPLE_BOOK.totalPages}`;
+        return `
+          <div class="book-page ${sideClass}" data-book-turn="${turnDir}">
+            <img src="${SAMPLE_BOOK.pageSrc(p)}" alt="${escapeHtml(alt)}" draggable="false" />
+          </div>
+        `;
+      })
+      .join("");
+
+    stageEl.innerHTML = `
+      <div class="book-spread ${isSpread ? "is-spread" : "is-single"} ${turnClass}" id="book-spread">
+        ${pageMarkup}
+      </div>
+    `;
+
+    const spreadEl = document.getElementById("book-spread");
+    if (spreadEl) bindBookStageDrag(spreadEl);
+
+    // Update page label
+    if (labelEl) {
+      if (firstPage === 1 && !isSpread) {
+        labelEl.textContent = `Front cover · 1 of ${SAMPLE_BOOK.totalPages}`;
+      } else if (firstPage === SAMPLE_BOOK.totalPages) {
+        labelEl.textContent = `Back cover · ${SAMPLE_BOOK.totalPages} of ${SAMPLE_BOOK.totalPages}`;
+      } else if (isSpread) {
+        labelEl.textContent = `Pages ${firstPage}–${lastPage} of ${SAMPLE_BOOK.totalPages}`;
+      } else {
+        labelEl.textContent = `Page ${firstPage} of ${SAMPLE_BOOK.totalPages}`;
+      }
+    }
+
+    // Update prev/next disabled state
+    const atStart = firstPage <= 1;
+    const atEnd = lastPage >= SAMPLE_BOOK.totalPages;
+    ["book-prev-btn", "book-prev-side"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.disabled = atStart;
+    });
+    ["book-next-btn", "book-next-side"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.disabled = atEnd;
+    });
+
+    // Update chapter select & contextual prompts panel
+    const chapter = getBookChapterForPage(lastPage);
+    if (chapterSelect && chapter) {
+      chapterSelect.value = String(chapter.startPage);
+    }
+
+    if (promptsPanel && chapter) {
+      const catLabel = CATEGORY_MAP.get(chapter.category) || chapter.category;
+      const relatedPrompts = chapter.promptIds
+        .map((id) => getPromptById(id))
+        .filter(Boolean);
+
+      promptsPanel.innerHTML = `
+        <div class="book-prompts-top">
+          <div class="book-prompts-heading">
+            <span class="book-prompts-eyebrow">Prompts behind these pages</span>
+            <span class="book-prompts-chapter">${escapeHtml(chapter.title)}</span>
+          </div>
+          <div class="book-prompts-actions">
+            <button type="button" class="btn btn-book-review-cat" data-book-review-cat="${escapeHtml(chapter.category)}">
+              Review ${escapeHtml(catLabel)} prompts
+            </button>
+            <button type="button" class="btn btn-book-filter-cat" data-book-filter-cat="${escapeHtml(chapter.category)}">
+              Filter library
+            </button>
+          </div>
+        </div>
+        <div class="book-prompt-chips">
+          ${relatedPrompts
+            .map((p) => {
+              const pCat = CATEGORY_MAP.get(p.category) || p.category;
+              return `
+                <button type="button" class="book-prompt-chip" data-book-prompt-id="${escapeHtml(p.id)}" title="Jump to this prompt in the library">
+                  <span class="book-prompt-chip-cat">${escapeHtml(pCat)}</span>
+                  <span class="book-prompt-chip-q">“${escapeHtml(p.question)}”</span>
+                </button>
+              `;
+            })
+            .join("")}
+        </div>
+      `;
+    }
+
+    // Highlight active thumbnail(s) & scroll into view
+    const activeSet = new Set(pages);
+    let firstActiveThumb = null;
+    document.querySelectorAll("#book-thumbs .book-thumb").forEach((thumb) => {
+      const num = Number(thumb.dataset.bookPage);
+      const isAct = activeSet.has(num);
+      thumb.classList.toggle("is-active", isAct);
+      thumb.setAttribute("aria-current", isAct ? "page" : "false");
+      if (isAct && !firstActiveThumb) firstActiveThumb = thumb;
+    });
+    if (firstActiveThumb && firstActiveThumb.scrollIntoView) {
+      firstActiveThumb.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    }
   }
 
   // ========================================================================
