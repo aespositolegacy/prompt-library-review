@@ -2,12 +2,12 @@
  * Living Legacies — Story Prompt Library & Editorial Review Data
  *
  * Includes:
- * - 22 Core Library prompts (existing app)
- * - 28 Book-Type Starter prompts (existing app)
+ * - 22 Core Library prompts (existing app) + Personal Memoir rewrite variants
+ * - 36 Book-Type Starter & Baby Book library prompts (28 archetypes + 8 p-baby-* additions)
  * - 109 Curated Journey Draft & Candidate prompts
- * - 27 Proposed alternate wording variants & adaptive follow-up examples across all 159 prompts
+ * - Proposed alternate wording variants, LivingLegacies app rewrites & adaptive follow-up examples across all 167 prompts
  *
- * All existing prompt IDs and wording are preserved so live votes and notes stay intact.
+ * All existing prompt IDs and original wording are preserved so live votes and notes stay intact.
  */
 
 window.PROMPT_REVIEW_CATEGORIES = [
@@ -156,6 +156,14 @@ window.DEFAULT_PROMPTS = [
         "condition": "If the response mentions person at home",
         "question": "What would you usually find them doing?"
       }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "What’s the first house or neighborhood you remember living in?",
+        "hint": "Start with the first room or street that comes to mind.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
+      }
     ]
   },
   {
@@ -176,6 +184,14 @@ window.DEFAULT_PROMPTS = [
         "condition": "If the response mentions shared activity",
         "question": "What happened on a day you still remember?"
       }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "Who did you love hanging out with as a kid?",
+        "hint": "A friend, sibling, cousin, or neighbor all count.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
+      }
     ]
   },
   {
@@ -193,6 +209,14 @@ window.DEFAULT_PROMPTS = [
       {
         "condition": "If the response mentions unexpected event",
         "question": "How did everyone react?"
+      }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "What’s a childhood trip or summer outing you still remember well?",
+        "hint": "Even a simple day trip counts.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
       }
     ]
   },
@@ -212,6 +236,14 @@ window.DEFAULT_PROMPTS = [
         "condition": "If the response mentions person pictured",
         "question": "What do you remember about them then?"
       }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "What did a normal Saturday look like when you were a kid?",
+        "hint": "Think about what you did first thing in the morning.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
+      }
     ]
   },
   {
@@ -229,6 +261,14 @@ window.DEFAULT_PROMPTS = [
       {
         "condition": "If the response mentions lesson",
         "question": "When did you put it into practice?"
+      }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "Who was an adult you really looked up to as a kid?",
+        "hint": "It could be a teacher, a coach, a neighbor, or someone in your family.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
       }
     ]
   },
@@ -248,6 +288,14 @@ window.DEFAULT_PROMPTS = [
         "condition": "If the response mentions classmate",
         "question": "Who still remembers it?"
       }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "What funny story from school or childhood still makes you laugh?",
+        "hint": "Big or small, pick the first one that comes to mind.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
+      }
     ]
   },
   {
@@ -265,6 +313,14 @@ window.DEFAULT_PROMPTS = [
       {
         "condition": "If the response mentions tradition",
         "question": "Who started going there?"
+      }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "What was your favorite hangout spot or treat when you were growing up?",
+        "hint": "Anywhere you loved going as a kid.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
       }
     ]
   },
@@ -286,6 +342,14 @@ window.DEFAULT_PROMPTS = [
         "condition": "If the response mentions next step",
         "question": "What were you expecting would happen next?"
       }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "What was life like when you first moved out or started on your own?",
+        "hint": "Think about your first place, your first job, or how it felt.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
+      }
     ]
   },
   {
@@ -306,6 +370,14 @@ window.DEFAULT_PROMPTS = [
         "condition": "If the response mentions shared routine",
         "question": "What did you usually do together?"
       }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "Who has meant the most to you in your life?",
+        "hint": "Start with one favorite memory together.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
+      }
     ]
   },
   {
@@ -323,6 +395,14 @@ window.DEFAULT_PROMPTS = [
       {
         "condition": "If the response mentions origin",
         "question": "Who introduced it?"
+      }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "What’s something funny or unusual your family did that you thought everyone did?",
+        "hint": "A family habit, rule, or weekend routine.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
       }
     ]
   },
@@ -344,6 +424,14 @@ window.DEFAULT_PROMPTS = [
         "condition": "If the response mentions habit",
         "question": "What did they do that made it memorable?"
       }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "If you could relive one ordinary day from your life, which one would it be?",
+        "hint": "Just picture a normal day that made you happy.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
+      }
     ]
   },
   {
@@ -361,6 +449,14 @@ window.DEFAULT_PROMPTS = [
       {
         "condition": "If the response mentions cook",
         "question": "Who learned the recipe from them?"
+      }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "What meal or family recipe always takes you right back?",
+        "hint": "Tell us who made it and what made it so good.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
       }
     ]
   },
@@ -382,6 +478,14 @@ window.DEFAULT_PROMPTS = [
         "condition": "If the response mentions activity",
         "question": "What was your favorite part of doing it together?"
       }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "What’s a favorite memory with the kids or younger people in your life?",
+        "hint": "Pick one person and one quick moment.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
+      }
     ]
   },
   {
@@ -399,6 +503,14 @@ window.DEFAULT_PROMPTS = [
       {
         "condition": "If the response mentions pay",
         "question": "What do you remember doing with the money?"
+      }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "What was your very first job?",
+        "hint": "Tell us how you got it and what the work was like.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
       }
     ]
   },
@@ -418,6 +530,14 @@ window.DEFAULT_PROMPTS = [
         "condition": "If the response mentions collaborator",
         "question": "What did they contribute?"
       }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "What’s something you worked hard on that you’re really proud of?",
+        "hint": "It can be from work, at home, or in your neighborhood.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
+      }
     ]
   },
   {
@@ -435,6 +555,14 @@ window.DEFAULT_PROMPTS = [
       {
         "condition": "If the response mentions decision",
         "question": "What led you to choose that path?"
+      }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "What big decision or move changed the direction of your life?",
+        "hint": "Tell the story of how you decided to go for it.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
       }
     ]
   },
@@ -456,6 +584,14 @@ window.DEFAULT_PROMPTS = [
         "condition": "If the response mentions coping method",
         "question": "When did you notice it helping?"
       }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "When you went through a tough time, what helped you get through it?",
+        "hint": "It could be a person, a habit, or a bit of advice.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
+      }
     ]
   },
   {
@@ -474,6 +610,14 @@ window.DEFAULT_PROMPTS = [
         "condition": "If the response mentions specific incident",
         "question": "What would you tell your younger self about it?"
       }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "What’s something you used to stress about that doesn’t seem like a big deal now?",
+        "hint": "Just share the first thing that comes to mind.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
+      }
     ]
   },
   {
@@ -491,6 +635,14 @@ window.DEFAULT_PROMPTS = [
       {
         "condition": "If the response mentions routine",
         "question": "What tools or supplies do you reach for first?"
+      }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "What’s a hobby or routine you’ve always come back to?",
+        "hint": "Something small you genuinely enjoy doing.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
       }
     ]
   },
@@ -512,6 +664,14 @@ window.DEFAULT_PROMPTS = [
         "condition": "If the response mentions place",
         "question": "What would you show someone visiting it for the first time?"
       }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "What’s a trip or place you’ve visited that you still talk about?",
+        "hint": "Start with what you remember seeing first.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
+      }
     ]
   },
   {
@@ -529,6 +689,14 @@ window.DEFAULT_PROMPTS = [
       {
         "condition": "If the response mentions application",
         "question": "When did it turn out to be useful?"
+      }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "What’s the best piece of advice you’ve ever been given?",
+        "hint": "Tell us who said it or how you learned it.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
       }
     ]
   },
@@ -548,6 +716,14 @@ window.DEFAULT_PROMPTS = [
       {
         "condition": "If the response mentions family custom",
         "question": "How could someone carry it on?"
+      }
+    ],
+    "appRewrites": [
+      {
+        "label": "Personal memoir rewrite (LivingLegacies)",
+        "question": "What’s one thing you hope your family always remembers about you?",
+        "hint": "Say it just like you’d tell them over dinner.",
+        "note": "Shown in LivingLegacies for Personal Memoir and direct-address honoree projects (project-voice-registry.ts)."
       }
     ]
   },
@@ -684,6 +860,14 @@ window.DEFAULT_PROMPTS = [
         "condition": "If the response mentions first meeting",
         "question": "What was the first detail you noticed?"
       }
+    ],
+    "appRewrites": [
+      {
+        "label": "Updated Baby Book starter (LivingLegacies)",
+        "question": "What food did your little one try this month or year? And what was their reaction? Do you have a photo or video?",
+        "hint": "A messy highchair photo or funny first-bite video makes this page unforgettable.",
+        "note": "Replaced the original wording above in LivingLegacies (commits 1ac06bf & de98941). Original text is preserved above so existing Sheet votes stay linked."
+      }
     ]
   },
   {
@@ -702,6 +886,14 @@ window.DEFAULT_PROMPTS = [
         "condition": "If the response mentions recording",
         "question": "Is there a clip you would like to preserve?"
       }
+    ],
+    "appRewrites": [
+      {
+        "label": "Updated Baby Book starter (LivingLegacies)",
+        "question": "What funny face, sound, or little dance move is your little one doing on repeat right now?",
+        "hint": "Drop in a short video if you caught it—you'll love watching it years from now.",
+        "note": "Replaced the original wording above in LivingLegacies (commits 1ac06bf & de98941). Original text is preserved above so existing Sheet votes stay linked."
+      }
     ]
   },
   {
@@ -719,6 +911,14 @@ window.DEFAULT_PROMPTS = [
       {
         "condition": "If the response mentions routine",
         "question": "How has it changed since last month?"
+      }
+    ],
+    "appRewrites": [
+      {
+        "label": "Updated Baby Book starter (LivingLegacies)",
+        "question": "Forget the expensive toys—what completely random household object (spatula, TV remote, empty box) is your little one obsessed with this month?",
+        "hint": "Add a photo or quick video of them carrying it around everywhere.",
+        "note": "Replaced the original wording above in LivingLegacies (commits 1ac06bf & de98941). Original text is preserved above so existing Sheet votes stay linked."
       }
     ]
   },
@@ -739,7 +939,167 @@ window.DEFAULT_PROMPTS = [
         "condition": "If the response mentions message complete",
         "question": "Save without another question."
       }
+    ],
+    "appRewrites": [
+      {
+        "label": "Updated Baby Book starter (LivingLegacies)",
+        "question": "What words does your little one currently mispronounce in a way you secretly hope they never grow out of?",
+        "hint": "Write them out the way they sound—or record yourself mimicking how they say it.",
+        "note": "Replaced the original wording above in LivingLegacies (commits 1ac06bf & de98941). Original text is preserved above so existing Sheet votes stay linked."
+      }
     ]
+  },
+  {
+    "id": "p-baby-1",
+    "source": "archetype",
+    "bookType": "baby-book",
+    "category": "love",
+    "question": "What food did this little one try this month or year? And what was their reaction? Do you have a photo or video?",
+    "hint": "A messy highchair photo or funny first-bite video makes this page unforgettable.",
+    "followUps": [
+      {
+        "condition": "If the response names a food",
+        "question": "Did they go back for a second bite or immediately push it away?"
+      },
+      {
+        "condition": "If there is a photo or video",
+        "question": "Who was sitting next to them when they made that face?"
+      }
+    ],
+    "recommendation": "New in LivingLegacies BABY_EXTRA_PROMPTS (mirrors updated arch-baby-1)"
+  },
+  {
+    "id": "p-baby-2",
+    "source": "archetype",
+    "bookType": "baby-book",
+    "category": "childhood",
+    "question": "What song, weird noise, household sound (like the vacuum or a dog barking), or action instantly stops a meltdown?",
+    "hint": "Capture the oddly specific trick that works like magic right now.",
+    "followUps": [
+      {
+        "condition": "If the response names a sound or song",
+        "question": "How did you discover that one worked?"
+      },
+      {
+        "condition": "If the response mentions a routine",
+        "question": "Does it still work every time, or only in certain moods?"
+      }
+    ],
+    "recommendation": "New in LivingLegacies BABY_EXTRA_PROMPTS"
+  },
+  {
+    "id": "p-baby-3",
+    "source": "archetype",
+    "bookType": "baby-book",
+    "category": "childhood",
+    "question": "Forget the expensive toys—what completely random household object (spatula, TV remote, empty box) is this little one obsessed with this month?",
+    "hint": "Add a photo or quick video of them carrying it around everywhere.",
+    "followUps": [
+      {
+        "condition": "If the response names an object",
+        "question": "Where do you keep finding it hidden around the house?"
+      },
+      {
+        "condition": "If the response mentions a favorite toy it beat",
+        "question": "What toy is sitting untouched right next to it?"
+      }
+    ],
+    "recommendation": "New in LivingLegacies BABY_EXTRA_PROMPTS (mirrors updated arch-baby-3)"
+  },
+  {
+    "id": "p-baby-4",
+    "source": "archetype",
+    "bookType": "baby-book",
+    "category": "childhood",
+    "question": "What funny face, sound, or little dance move is this little one doing on repeat right now?",
+    "hint": "Drop in a short video if you caught it—you’ll love watching it years from now.",
+    "followUps": [
+      {
+        "condition": "If the response describes a face or move",
+        "question": "What usually triggers it right on cue?"
+      },
+      {
+        "condition": "If the response mentions someone copying it",
+        "question": "Who in the family laughs the hardest when they do it?"
+      }
+    ],
+    "recommendation": "New in LivingLegacies BABY_EXTRA_PROMPTS (mirrors updated arch-baby-2)"
+  },
+  {
+    "id": "p-baby-5",
+    "source": "archetype",
+    "bookType": "baby-book",
+    "category": "work",
+    "question": "What words does this little one currently mispronounce in a way you secretly hope they never grow out of?",
+    "hint": "Write them out the way they sound—or record yourself mimicking how they say it.",
+    "followUps": [
+      {
+        "condition": "If the response lists a word",
+        "question": "What was the funniest moment someone else tried to translate it?"
+      },
+      {
+        "condition": "If the family uses the nickname too",
+        "question": "Which version does the whole house say now?"
+      }
+    ],
+    "recommendation": "New in LivingLegacies BABY_EXTRA_PROMPTS (mirrors updated arch-baby-4)"
+  },
+  {
+    "id": "p-baby-6",
+    "source": "archetype",
+    "bookType": "baby-book",
+    "category": "work",
+    "question": "What grown-up phrase did this little one accidentally pick up, and did it get you in trouble?",
+    "hint": "Tell us where they heard it and the exact moment they repeated it.",
+    "followUps": [
+      {
+        "condition": "If the response quotes a phrase",
+        "question": "How did you keep a straight face when it happened?"
+      },
+      {
+        "condition": "If the response mentions where they heard it",
+        "question": "Did everyone immediately know who they got it from?"
+      }
+    ],
+    "recommendation": "New in LivingLegacies BABY_EXTRA_PROMPTS"
+  },
+  {
+    "id": "p-baby-7",
+    "source": "archetype",
+    "bookType": "baby-book",
+    "category": "love",
+    "question": "What book, movie, or shirt do you have to read, watch, or wash so often that you can recite it in your sleep?",
+    "hint": "You’ll laugh later remembering how many times a day this was requested.",
+    "followUps": [
+      {
+        "condition": "If the response names a book or movie",
+        "question": "What line or scene do they always wait for?"
+      },
+      {
+        "condition": "If the response names a shirt or outfit",
+        "question": "What happens if it is in the wash?"
+      }
+    ],
+    "recommendation": "New in LivingLegacies BABY_EXTRA_PROMPTS"
+  },
+  {
+    "id": "p-baby-8",
+    "source": "archetype",
+    "bookType": "baby-book",
+    "category": "work",
+    "question": "What is their current explanation for how something works (like where rain comes from, how babies are made, or what parents do at work)?",
+    "hint": "Write it down word for word before they figure out the real answer.",
+    "followUps": [
+      {
+        "condition": "If the response shares a quote",
+        "question": "What made them bring that topic up in the first place?"
+      },
+      {
+        "condition": "If you tried explaining the real answer",
+        "question": "Did they believe you or stick with their own theory?"
+      }
+    ],
+    "recommendation": "New in LivingLegacies BABY_EXTRA_PROMPTS"
   },
   {
     "id": "arch-grad-1",

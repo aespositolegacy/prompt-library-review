@@ -1070,10 +1070,16 @@
         const followUpText = Array.isArray(p.followUps)
           ? p.followUps.map((f) => `${f.condition} ${f.question}`).join(" ")
           : "";
+        const appRewriteText = Array.isArray(p.appRewrites)
+          ? p.appRewrites
+              .map((r) => `${r.label || ""} ${r.question || ""} ${r.hint || ""} ${r.note || ""}`)
+              .join(" ")
+          : "";
         const hay = [
           p.question,
           p.hint,
           p.proposedVariant || "",
+          appRewriteText,
           followUpText,
           p.authorName,
           CATEGORY_MAP.get(p.category) || "",
@@ -1337,10 +1343,12 @@
         const isDrawerOpen = state.openDrawers.has(p.id);
 
         const hasVariant = Boolean(p.proposedVariant);
+        const appRewrites = Array.isArray(p.appRewrites) ? p.appRewrites : [];
+        const hasAppRewrites = appRewrites.length > 0;
         const followUps = Array.isArray(p.followUps) ? p.followUps : [];
-        const hasEditorialCompanion = hasVariant || followUps.length > 0;
+        const hasEditorialCompanion = hasVariant || hasAppRewrites || followUps.length > 0;
         const isFollowUpOpen = state.openFollowUps.has(p.id);
-        const followUpBtnLabel = hasVariant
+        const followUpBtnLabel = hasVariant || hasAppRewrites
           ? "Alt wording & follow-ups"
           : `Follow-ups (${followUps.length})`;
 
@@ -1503,6 +1511,22 @@
                                 <p class="variant-note">Compare against the current wording above — mention which you prefer in your notes.</p>
                               </div>
                             `
+                            : ""
+                        }
+                        ${
+                          hasAppRewrites
+                            ? appRewrites
+                                .map(
+                                  (rw) => `
+                                    <div class="variant-box">
+                                      <p class="drawer-label">${escapeHtml(rw.label || "LivingLegacies app variant")}</p>
+                                      <p class="variant-question">${escapeHtml(rw.question || "")}</p>
+                                      ${rw.hint ? `<p class="variant-note">Hint: ${escapeHtml(rw.hint)}</p>` : ""}
+                                      ${rw.note ? `<p class="variant-note">${escapeHtml(rw.note)}</p>` : ""}
+                                    </div>
+                                  `
+                                )
+                                .join("")
                             : ""
                         }
                         ${
@@ -3196,9 +3220,11 @@
     const catLabel = CATEGORY_MAP.get(prompt.category) || "General";
     const bookLabel = BOOK_TYPE_MAP.get(prompt.bookType) || "Core Library";
     const hasVariant = Boolean(prompt.proposedVariant);
+    const appRewrites = Array.isArray(prompt.appRewrites) ? prompt.appRewrites : [];
+    const hasAppRewrites = appRewrites.length > 0;
     const followUps = Array.isArray(prompt.followUps) ? prompt.followUps : [];
-    const hasEditorialCompanion = hasVariant || followUps.length > 0;
-    const followUpBtnLabel = hasVariant
+    const hasEditorialCompanion = hasVariant || hasAppRewrites || followUps.length > 0;
+    const followUpBtnLabel = hasVariant || hasAppRewrites
       ? "Alt wording & follow-ups"
       : `Follow-ups (${followUps.length})`;
 
@@ -3294,6 +3320,22 @@
                           <p class="variant-note">Compare against the current wording above — mention which you prefer in Feedback.</p>
                         </div>
                       `
+                      : ""
+                  }
+                  ${
+                    hasAppRewrites
+                      ? appRewrites
+                          .map(
+                            (rw) => `
+                              <div class="variant-box">
+                                <p class="drawer-label">${escapeHtml(rw.label || "LivingLegacies app variant")}</p>
+                                <p class="variant-question">${escapeHtml(rw.question || "")}</p>
+                                ${rw.hint ? `<p class="variant-note">Hint: ${escapeHtml(rw.hint)}</p>` : ""}
+                                ${rw.note ? `<p class="variant-note">${escapeHtml(rw.note)}</p>` : ""}
+                              </div>
+                            `
+                          )
+                          .join("")
                       : ""
                   }
                   ${

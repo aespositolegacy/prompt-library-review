@@ -6,11 +6,11 @@ Standalone editorial prototype for internal teams to vote on, annotate, and sugg
 
 ## What’s included by default
 
-- **159 Default Prompts** organized across **7 categories** (`Early childhood`, `School years`, `Love & family`, `Work & purpose`, `Values`, `Advice`, and `Photo stories`):
-  - **22 Core Library prompts** from `LivingLegacies/src/lib/mock-data.ts`
-  - **28 Book-Type starter prompts** from `LivingLegacies/src/lib/starter-ideas.ts` across all 9 book types (`Parent's story`, `Grandparent's story`, `Baby book`, `Graduation book`, `Family recipes`, `My own story`, `Memorial book`, `Birthday book`, `Milestone book`)
+- **167 Default Prompts** organized across **7 categories** (`Early childhood`, `School years`, `Love & family`, `Work & purpose`, `Values`, `Advice`, and `Photo stories`):
+  - **22 Core Library prompts** from `LivingLegacies/src/lib/mock-data.ts` (each paired with its `PERSONAL_MEMOIR_PROMPTS` rewrite from `project-voice-registry.ts` inside the expandable drawer)
+  - **36 Book-Type starter & Baby Book prompts** (`28` archetype prompts from `LivingLegacies/src/lib/starter-ideas.ts` across all 9 book types + `8` dedicated `p-baby-1`–`p-baby-8` prompts from `BABY_EXTRA_PROMPTS` in `project-voice-registry.ts`; updated `arch-baby-1`–`4` wording appears as an expandable rewrite while preserving original text for live Sheet vote links)
   - **109 Curated Journey Draft & Candidate prompts** under the **New journey drafts** tab (including `School year`, `Anniversary`, and `Photo stories`)
-- **Alternate Wording & Adaptive Follow-Up Examples** expandable directly on each prompt card (27 proposed alternate wordings for side-by-side comparison + 2 conditional follow-up examples on every default prompt)
+- **Alternate Wording, App Rewrites & Adaptive Follow-Up Examples** expandable directly on each prompt card (27 proposed editorial alternate wordings + 26 `LivingLegacies` app rewrites/variants + 2 conditional follow-up examples on every default prompt)
 - **One-click Upvote / Flag** with quick editorial tags, local-first note drafts, and suggested rewrite notes
 - **Add a Story Prompt** form for adding new ideas
 - **CSV / JSON Export & Slack Summary** (including alternate wordings and follow-ups) for editorial review meetings
